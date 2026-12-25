@@ -7,9 +7,9 @@ License:        (MIT OR Apache-2.0) AND Apache-2.0 AND Unicode-3.0 AND GPL-3.0-o
 URL:            https://github.com/LFRon/WowType-Enhanced
 Source0:        https://github.com/LFRon/WowType-Enhanced/archive/refs/heads/main.tar.gz
 Source1:        https://github.com/Gloridust/WowType/releases/download/v0.7.18/wowtype-data-rime-ice-2026.12.04.8.tar.gz
-Source2:        wowtype-first-install.py
+Source2:        https://raw.githubusercontent.com/LFRon/WowType-SPEC/main/wowtype-first-install.py
 # Upstream fix: commit composing pinyin immediately on Shift tap (#399, #482).
-Patch0:         wowtype-shift-commit-immediate.patch
+Patch0:         https://raw.githubusercontent.com/LFRon/WowType-SPEC/main/wowtype-shift-commit-immediate.patch
 ExclusiveArch:  x86_64 aarch64
 
 BuildRequires:  cargo
