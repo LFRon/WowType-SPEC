@@ -1,6 +1,6 @@
 Name:           wowtype
 Version:        0.7.18
-Release:        2%{?dist}
+Release:        3%{?dist}
 Summary:        WeChat-style pinyin input method for fcitx5
 
 License:        (MIT OR Apache-2.0) AND Apache-2.0 AND Unicode-3.0 AND GPL-3.0-only AND CC-BY-SA-4.0 AND LGPL-3.0-only
@@ -159,35 +159,53 @@ EOF
 %{_datadir}/wowtype/
 
 %post
-if [ "${1:-}" = "1" ]; then
-    if command -v loginctl >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
-        seen=" "
-        for session in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
-            session_type=$(loginctl show-session "$session" -p Type --value 2>/dev/null || true)
-            case "$session_type" in
-                x11|wayland) ;;
-                *) continue ;;
-            esac
-            uid=$(loginctl show-session "$session" -p User --value 2>/dev/null || true)
-            case "$uid" in
-                ''|0|*[!0-9]*) continue ;;
-            esac
-            case "$seen" in
-                *" $uid "*) continue ;;
-            esac
-            seen="$seen$uid "
-            user=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
-            home=$(getent passwd "$uid" 2>/dev/null | cut -d: -f6)
-            [ -n "$user" ] && [ -n "$home" ] && [ -d "$home" ] || continue
+install_count="${1:-0}"
+if [ "$install_count" != "1" ] && [ "$install_count" -lt 2 ]; then
+    exit 0
+fi
+if command -v loginctl >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1; then
+    seen=" "
+    for session in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+        session_type=$(loginctl show-session "$session" -p Type --value 2>/dev/null || true)
+        case "$session_type" in
+            x11|wayland) ;;
+            *) continue ;;
+        esac
+        uid=$(loginctl show-session "$session" -p User --value 2>/dev/null || true)
+        case "$uid" in
+            ''|0|*[!0-9]*) continue ;;
+        esac
+        case "$seen" in
+            *" $uid "*) continue ;;
+        esac
+        seen="$seen$uid "
+        user=$(getent passwd "$uid" 2>/dev/null | cut -d: -f1)
+        home=$(getent passwd "$uid" 2>/dev/null | cut -d: -f6)
+        [ -n "$user" ] && [ -n "$home" ] && [ -d "$home" ] || continue
+        if [ "$install_count" = "1" ]; then
             runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
                 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
                 %{_libexecdir}/wowtype-first-install.py || true
-        done
-    fi
+            continue
+        fi
+        # 升级：重启正在运行的 fcitx5，让新装的 libwowtype.so 立即生效。
+        fcitx_pid=$(pgrep -u "$uid" -x fcitx5 2>/dev/null | head -n 1 || true)
+        [ -n "$fcitx_pid" ] || continue
+        session_env=""
+        if [ -r "/proc/$fcitx_pid/environ" ]; then
+            session_env=$(tr '\0' '\n' < "/proc/$fcitx_pid/environ" 2>/dev/null |
+                grep -E '^(WAYLAND_DISPLAY|XDG_CURRENT_DESKTOP)=' || true)
+        fi
+        runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" $session_env \
+            %{_bindir}/wowtype-config --restart-fcitx >/dev/null 2>&1 || true
+    done
 fi
 exit 0
 
 %changelog
+* Sat Dec 26 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-3
+- Restart running fcitx5 on package upgrades so the new plugin loads immediately
 * Fri Dec 25 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-2
 - Commit composing pinyin immediately on Shift tap to remove the typing lag (upstream #399, #482)
 * Thu Dec 24 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-1
