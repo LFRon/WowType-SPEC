@@ -24,9 +24,12 @@ BuildRequires:  pango-devel
 BuildRequires:  glib2-devel
 
 Requires:       fcitx5
-# Settings window needs PyGObject, GTK 4 and libadwaita; the addon also runs
-# wowtype-config --startup/--page in the background.
+# The settings window and the first-install helper run with system Python 3.
+Requires:       python3
+# Settings window / first-install helper need PyGObject (Gio/GLib/Gtk/Adw);
+# the addon also runs wowtype-config --startup/--page in the background.
 Requires:       python3-gobject
+Requires:       python3-gobject-base
 Requires:       gtk4
 Requires:       libadwaita
 # PyGObject loads Gtk/cairo typelibs from these packages.
