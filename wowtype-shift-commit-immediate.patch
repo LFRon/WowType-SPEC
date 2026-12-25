@@ -1,0 +1,1162 @@
+diff --git a/README.md b/README.md
+index f0bfc0c..908e94d 100644
+--- a/README.md
++++ b/README.md
+@@ -309,7 +309,7 @@ wowtype-show  --lexicon /usr/share/wowtype/lexicon.tsv nihao
+ | `'` | 分隔音节，比如 `xi'an` → 西安 |
+ | `[` `]` | 以词定字：只上屏光标处候选的第一个、最后一个字（`nihao` `[` → 你）；设置里能关，翻页键设成 `[ ]` 时是翻页 |
+ | `Super` + `.` | 表情面板：打拼音或英文搜 emoji 和符号，见下 |
+-| 单按 `Shift` | 切到英文（字母、半角标点直接上屏），再按一下回中文；打了一半的字母原样上屏。左右 Shift 都行，设置里能改成只用一边或关掉。快速连按两下（双击）不切，JetBrains 的双击 Shift（到处搜索）照常用；为了认出双击，没接着打字时「中 / 英」提示晚 0.35 秒出来。设置好[互译](#互译)后是 中 → 英 → 译 → 中（设了互译的快捷键、打开了「双击 Shift 单次互译」时只切中英，后者双击 Shift 翻一句）。两个平台各自还有别的切法，见[中英文切换](#中英文切换)。要是按 Shift 只在 WowType 和 en 之间来回，见[下面](#shift-被-fcitx5-占了) |
++| 单按 `Shift` | 切到英文（字母、半角标点直接上屏），再按一下回中文；打了一半的字母原样上屏。左右 Shift 都行，设置里能改成只用一边或关掉。松开就切；快速连按两下（双击）第二下切回来，等于没切，JetBrains 的双击 Shift（到处搜索）照常用。设置好[互译](#互译)后是 中 → 英 → 译 → 中（设了互译的快捷键、打开了「双击 Shift 单次互译」时只切中英，后者双击 Shift 翻一句）。两个平台各自还有别的切法，见[中英文切换](#中英文切换)。要是按 Shift 只在 WowType 和 en 之间来回，见[下面](#shift-被-fcitx5-占了) |
+ | 右 `Alt` | 语音输入，见下 |
+ | `v` + 空格 | 工具栏：剪贴板历史、常用语、符号、表情（数字键选，退格返回，`Esc` 关闭），见 [docs/CONFIG.md](docs/CONFIG.md#v--空格工具栏) |
+ 
+diff --git a/core/include/wowtype_core.h b/core/include/wowtype_core.h
+index a2a41bc..6ff1336 100644
+--- a/core/include/wowtype_core.h
++++ b/core/include/wowtype_core.h
+@@ -497,18 +497,20 @@ typedef struct {
+                           * frame->cursor_delta 让外壳把光标挪到中间；在里面打完再按右半边跳过补好的那个
+                           * （cursor_delta 为 +1），空的一对按退格两个一起删（frame->delete_next）。
+                           * 默认 0：外壳要会挪光标、删字才开，设置里 AutoPairPunct 的默认值也是关 */
+-    int shift_double_tap; /* 1.14 起：双击 Shift 不切换（JetBrains 的双击 Shift 是「到处搜索」，#253）：单按以后
+-                           * 先不切，frame->wake_after_ms 叫外壳过一会儿调 wowtype_session_tick；0.35 秒以内又单按
+-                           * 一下就两下都不算（模式不变，没有 mode_changed）。没等到第二下时，按别的键（OBSERVE
+-                           * 也算，这个键照切了以后的模式处理）、到了时间（tick）、第二下没算成单按时切，这几个
+-                           * frame 都可能带 mode_changed（和 commit：打到一半切英文）。按键没带 time_ms 时照旧立刻切。
++    int shift_double_tap; /* 1.14 起：双击 Shift 不切换（JetBrains 的双击 Shift 是「到处搜索」，#253）：单按松开
++                           * 就切（打到一半切英文时 frame 带 commit），0.35 秒以内又单按一下就切回去，两下都不算。
++                           * 只有开着 translate_one_shot、中文打到一半时先不切（双击要把拼音带进「译」），
++                           * frame->wake_after_ms 叫外壳过一会儿调 wowtype_session_tick；没等到第二下时，按别的键
++                           * （OBSERVE 也算，这个键照切了以后的模式处理）、到了时间（tick）、第二下没算成单按时切，
++                           * 这几个 frame 都可能带 mode_changed 和 commit。按键没带 time_ms 时立刻切，不认双击。
+                            * 默认 0：外壳要会这些才开 */
+     int translate_one_shot; /* 1.17 起：互译只翻一句（#191，translate_mode 时才起作用），默认 0：
+                              * 单按 Shift 只在中 ↔ 英之间切；双击 Shift（要开着 shift_double_tap，0.35 秒以内单按
+                              * 两下，不再两下都不算）、互译键（WOWTYPE_KEY_ACTION_TOGGLE_TRANSLATE）、_set_mode 进的
+                              * 「译」都只翻一句：译文上屏（按过回车、译好了才上屏的在 tick 的 frame 里）、Esc、
+                              * Shift+回车、单按 Shift、在「译」里再双击 / 按互译键都回到进来前的模式（中或英），
+-                             * 这些 frame 带 mode_changed，外壳要跟上。打到一半双击：拼音带进「译」接着打 */
++                             * 这些 frame 带 mode_changed，外壳要跟上。打到一半双击：拼音带进「译」接着打
++                             * （所以打到一半时单按要等 0.35 秒才切，见 shift_double_tap） */
+ } WowtypeSessionConfig;
+ 
+ /* 一次调用之后外壳要做的事。归会话所有，和里面的字符串一起在同一个会话的下一次调用前有效。
+@@ -530,16 +532,16 @@ typedef struct {
+     size_t cand_count;     /* 候选框里显示几个（一页，或展开面板的一屏）；用 wowtype_session_candidate 取 */
+     int cand_cursor;       /* 光标在显示的这些里的位置；-1 不在这一页上（翻页按钮翻走以后） */
+     int has_prev, has_next; /* 前面 / 后面还有一页（展开面板是一屏） */
+-    uint32_t wake_after_ms; /* >0：这么久后调 wowtype_session_tick（互译等译文；1.14 起单按 Shift 等双击） */
++    uint32_t wake_after_ms; /* >0：这么久后调 wowtype_session_tick（互译等译文；1.17 起打到一半单按
++                             * Shift 等双击，只在开着 translate_one_shot 时） */
+     int forgot;             /* 1.7 起：这次按键（Ctrl+Delete）让引擎忘掉了一个学过的词，
+                              * 外壳该马上存用户词库和输入习惯（和上屏后存的一样） */
+     int learned;            /* 1.10 起：这次上屏里有引擎学到的选词（选了引擎的候选、原样上屏输入），
+                              * 外壳攒够次数存一次用户词库；只上屏了标点、emoji、计算结果、日期时间是 0 */
+     int mode;               /* 1.10 起：这次调用以后的输入模式，WOWTYPE_MODE_* */
+     int mode_changed;       /* 1.10 起：这次调用切换了输入模式（单按 Shift、wowtype_session_set_mode；
+-                             * 1.14 起开着 shift_double_tap 时也可能在 tick、OBSERVE 的 frame 里；
+-                             * 1.17 起开着 translate_one_shot 时「译」里上屏译文、Esc 的 frame，
+-                             * 和按过回车、译好了上屏的 tick 的 frame 里也可能有） */
++                             * 1.17 起开着 translate_one_shot 时也可能在 tick、OBSERVE 的 frame 里（等双击的单按
++                             * Shift），「译」里上屏译文、Esc 的 frame，和按过回车、译好了上屏的 tick 的 frame 里） */
+     int translating;        /* 1.10 起：互译中（「译」、有翻译器、输入框能翻译）。上屏的字攒成原文，
+                              * 不进 commit；下面四段字只在互译时有内容，否则是空串（不为 NULL） */
+     const char *translate_source; /* 攒着的原文（编辑区里画在拼音前面） */
+diff --git a/core/src/session.rs b/core/src/session.rs
+index c9b771e..f0f869b 100644
+--- a/core/src/session.rs
++++ b/core/src/session.rs
+@@ -242,16 +242,17 @@ pub enum ShiftToggle {
+ struct ShiftTap {
+     /// 按下的是哪个 Shift（keysym）、按键码、什么时候按下的。
+     down: Option<(u32, u32, u64)>,
+-    /// 等着看是不是双击（[`Config::shift_double_tap`]）：上一下单按松开的时刻，这一下还没切。
+-    /// 只在打字途中、「译」里攒着原文时这样等：那时切了撤不回去（切英文会把打的字母上屏）。
++    /// 等着看是不是双击：上一下单按松开的时刻，这一下还没切。只有开着互译只翻一句
++    /// （[`Config::translate_one_shot`]）、打到一半时才等（[`Session::waits_for_double_tap`]）。
+     pending: Option<u64>,
+-    /// 没在打字时单按立刻就切了（提示马上出来，#310），间隔以内又单按一下就切回去：松开的时刻、切之前的模式。
++    /// 单按松开就切了（#310、#399），间隔以内又单按一下就切回去（[`Config::shift_double_tap`]）：
++    /// 松开的时刻、切之前的模式。
+     switched: Option<(u64, Mode)>,
+ }
+ 
+ /// 双击 Shift 的间隔（毫秒，[`Config::shift_double_tap`]）：单按松开以后这么久以内又按下 Shift、
+ /// 再单按一下，两下都不算（JetBrains 的双击 Shift 是「到处搜索」，#253）。系统的双击间隔多在 300–500。
+-/// 没在打字时第一下立刻就切、第二下切回去（[`ShiftTap::switched`]），提示不用等这么久（#310）。
++/// 第一下松开立刻就切、第二下切回去（[`ShiftTap::switched`]），不用等这么久（#310、#399）。
+ pub const SHIFT_DOUBLE_TAP_MS: u64 = 350;
+ 
+ impl Key {
+@@ -374,11 +375,11 @@ pub struct Frame {
+     /// 这次调用以后的输入模式。
+     pub mode: Mode,
+     /// 这次调用切换了输入模式（单按 Shift、set_mode）：外壳更新状态栏、提示。开着
+-    /// [`Config::shift_double_tap`] 时等着双击的那一下单按在 tick、别的键（OBSERVE 也算）里切。
++    /// [`Config::translate_one_shot`] 时等着双击的那一下单按在 tick、别的键（OBSERVE 也算）里切。
+     pub mode_changed: bool,
+     /// 互译中（「译」、有翻译器、输入框能翻译）：外壳画原文、译文、提示。
+     pub translate: Option<TranslateView>,
+-    /// 大于 0：过这么久（毫秒）调一次 [`Session::tick`]（等译文、等发请求、单按 Shift 等双击）。
++    /// 大于 0：过这么久（毫秒）调一次 [`Session::tick`]（等译文、等发请求、[`Config::translate_one_shot`] 时单按 Shift 等双击）。
+     pub wake_after_ms: u32,
+     /// 候选框上方的提示（工具栏、表情面板），没有是空串。
+     pub aux: String,
+@@ -535,11 +536,13 @@ pub struct Config {
+     /// 按住 Shift 多久以内松开才算单按（毫秒）：按久了多半是想打大写或者犹豫了。
+     pub shift_tap_ms: u32,
+     /// 双击 Shift 不切换（#253，JetBrains 的双击 Shift 是「到处搜索」）：[`SHIFT_DOUBLE_TAP_MS`]
+-    /// 以内又单按一下就两下都不算，模式回到第一下之前。没在打字时第一下立刻就切（提示马上出来，#310），
+-    /// 第二下切回去；打字途中（切了撤不回去）第一下先不切，等：按了别的键（这个键照切了以后的模式处理）、
+-    /// 到了时间（[`Session::tick`]）、第二下没算成单按时才切。外壳要会按 frame 的 `wake_after_ms` 调 tick，并且跟着 tick、
+-    /// OBSERVE、Shift 的 frame 里的 `mode_changed`，所以默认关（C 接口里旧外壳没给这一项时也是关）。
+-    /// 按键没带时刻（`time_ms` 为 0）时照旧立刻切。
++    /// 以内又单按一下就两下都不算，模式回到第一下之前。第一下松开立刻就切（#310），第二下切回去。
++    /// 打字途中也一样（#399）：切英文时打到一半的字母已经原样上屏，双击也不收回来；以前先等着看有没有
++    /// 第二下，每次切英文都慢 0.35 秒。
++    /// 只有开着 [`Config::translate_one_shot`]、打到一半时第一下才先等着：双击要把拼音带进「译」，上屏了就带不进去。
++    /// 这时按了别的键（这个键照切了以后的模式处理）、到了时间（[`Session::tick`]）、第二下没算成单按才切，
++    /// 外壳要会按 frame 的 `wake_after_ms` 调 tick，并且跟着 tick、OBSERVE、Shift 的 frame 里的
++    /// `mode_changed`，所以默认关（C 接口里旧外壳没给这一项时也是关）。按键没带时刻（`time_ms` 为 0）时照旧立刻切。
+     pub shift_double_tap: bool,
+     /// 有「译」（外壳配好了翻译服务才开）：单按 Shift 的循环里有它（中 → 英 → 译 → 中），
+     /// [`KeyAction::ToggleTranslate`] 进得去。
+@@ -548,7 +551,8 @@ pub struct Config {
+     /// （在「译」里单按回中文），不再绕到「译」。
+     pub translate_key: bool,
+     /// 互译只翻一句（#191，有「译」时才起作用）：单按 Shift 只在中 ↔ 英之间切；开着
+-    /// [`Config::shift_double_tap`] 时双击 Shift 不再两下都不算，而是进「译」（打到一半的拼音带进去）。
++    /// [`Config::shift_double_tap`] 时双击 Shift 不再两下都不算，而是进「译」（打到一半的拼音带进去，
++    /// 为了这个，打到一半时单按要等 [`SHIFT_DOUBLE_TAP_MS`] 才切）。
+     /// 怎么进的「译」（双击、[`KeyAction::ToggleTranslate`]、[`Session::set_mode`]）都只翻一句：译文上屏
+     /// （按过回车、译好了才上屏的在 [`Session::tick`] 里）、Esc、Shift+回车、单按 Shift、在「译」里再双击 /
+     /// 按互译键都回到进来前的模式（中或英），frame 里带 `mode_changed`。默认关，关着时和以前一样。
+@@ -2220,9 +2224,9 @@ impl<'e> Session<'e> {
+     /// 按住不放的自动重复不重新计时；松开时按键码认（没有键码时按符号）；
+     /// 按下以后按了别的键（按下或松开）就不算；按住超过 shift_tap_ms 不算。
+     ///
+-    /// 开着 [`Config::shift_double_tap`] 时单按先记下不切：别的键（OBSERVE 也算）、不算单按的
+-    /// Shift、过了双击间隔才按下的 Shift 都让它先切（这个键照切了以后的模式接着处理）；
+-    /// 间隔以内又单按一下，两下都不算。
++    /// 开着 [`Config::shift_double_tap`] 时单按松开就切，记住切之前的模式；间隔以内又单按一下就切回去，
++    /// 两下都不算。要等双击的那种（[`Session::waits_for_double_tap`]）先记下不切：别的键（OBSERVE 也算）、
++    /// 不算单按的 Shift、过了双击间隔才按下的 Shift 都让它先切（这个键照切了以后的模式接着处理）。
+     fn shift_key(&mut self, key: &Key) -> Option<bool> {
+         let sym = key.keysym;
+         let is_shift = sym == keysym::SHIFT_L || sym == keysym::SHIFT_R;
+@@ -2294,29 +2298,35 @@ impl<'e> Session<'e> {
+             return Some(true);
+         }
+         if self.shift.pending.take().is_some() {
+-            // 双击：第二下在间隔以内按下（晚了的在按下时已经切过了），两下都不算。
+-            // 互译只翻一句（#191）时双击是进出「译」：和互译键一样，打到一半的拼音带进去；进不了时两下都不算
+-            if self.one_shot() {
+-                return Some(self.toggle_translate());
+-            }
+-            return Some(false);
++            // 等来了第二下（晚了的在按下时已经切过了）：和互译键一样进「译」，打到一半的拼音带进去。
++            // 等的时候关了互译只翻一句就两下都不算
++            return Some(self.one_shot() && self.toggle_translate());
+         }
+         if self.config.shift_double_tap && key.time_ms != 0 {
+-            if !self.composing() && self.translation.source.is_empty() {
+-                // 没在打字：切了撤得回去，立刻切，提示马上出来（#310）；间隔以内的第二下再切回去
+-                let before = self.mode;
+-                self.toggle_mode();
+-                self.shift.switched = Some((key.time_ms, before));
+-                return Some(true);
++            if self.waits_for_double_tap() {
++                // 先不切（frame 的 wake_after_ms 叫外壳到时间调 tick）
++                self.shift.pending = Some(key.time_ms);
++                return Some(false);
+             }
+-            // 打字途中：先不切，等等看有没有第二下（frame 的 wake_after_ms 叫外壳到时间调 tick）
+-            self.shift.pending = Some(key.time_ms);
+-            return Some(false);
++            // 松开就切，间隔以内的第二下再切回去
++            let before = self.mode;
++            self.toggle_mode();
++            self.shift.switched = Some((key.time_ms, before));
++            return Some(true);
+         }
+         self.toggle_mode();
+         Some(true)
+     }
+ 
++    /// 单按 Shift 要不要先等等看是不是双击：只有互译只翻一句（#191）、中文打到一半、这个输入框能翻译时。
++    /// 双击要把拼音带进「译」，先切英文的话字母已经上屏，带不进去了。别的时候松开就切（#399）。
++    fn waits_for_double_tap(&self) -> bool {
++        self.one_shot()
++            && self.mode == Mode::Chinese
++            && self.composing()
++            && self.hints & key_hints::NO_TRANSLATE == 0
++    }
++
+     /// 还在等双击的那一下单按：现在切（没等来第二下）；先切了的那一下不再撤。
+     fn flush_shift_tap(&mut self) {
+         self.shift.switched = None;
+diff --git a/core/src/session_ffi.rs b/core/src/session_ffi.rs
+index 2c14169..785c713 100644
+--- a/core/src/session_ffi.rs
++++ b/core/src/session_ffi.rs
+@@ -244,7 +244,7 @@ pub struct WowtypeSessionConfig {
+     pub association: c_int,
+     /// 1.12 起：中文标点自动配对，默认 0（外壳要会按 frame 的 `cursor_delta`、`delete_next` 挪光标、删字才开）。
+     pub auto_pair_punct: c_int,
+-    /// 1.14 起：双击 Shift 不切换（单按先等一会儿再切，#253），默认 0（外壳要会按 `wake_after_ms` 调 tick、
++    /// 1.14 起：双击 Shift 不切换（第二下切回去，#253），默认 0（外壳要会按 `wake_after_ms` 调 tick、
+     /// 跟着 tick 和 OBSERVE 的 frame 里的 `mode_changed` 才开）。
+     pub shift_double_tap: c_int,
+     /// 1.17 起：互译只翻一句（#191），默认 0：双击 Shift（要开着 `shift_double_tap`）、互译键进的「译」翻完一句
+diff --git a/core/tests/session_keys.rs b/core/tests/session_keys.rs
+index 0ee08a2..f8d8e67 100644
+--- a/core/tests/session_keys.rs
++++ b/core/tests/session_keys.rs
+@@ -1946,24 +1946,20 @@ fn shift_double_tap_single_tap_toggles_at_once() {
+     // 再单按一下回中文，也是马上
+     let (_, back) = tap_shift(&mut session, 6000);
+     assert!(back.mode_changed && back.mode == Mode::Chinese);
+-    // 打到一半单按：切了撤不回去（字母会上屏），照旧先等，叫外壳到时间调 tick
++    // 打到一半也一样（#399）：松开就切英文，字母原样上屏，不等双击的间隔
+     let mut session = double_tap_session();
+     type_keys(&mut session, "nihao");
+     let (_, release) = tap_shift(&mut session, 1000);
+-    assert!(!release.mode_changed && release.mode == Mode::Chinese);
+-    assert_eq!(u64::from(release.wake_after_ms), SHIFT_DOUBLE_TAP_MS);
+-    let early = session.tick(1080 + 100);
+-    assert!(!early.mode_changed && early.mode == Mode::Chinese, "还没到时间");
+-    assert_eq!(u64::from(early.wake_after_ms), SHIFT_DOUBLE_TAP_MS - 100);
+-    let due = session.tick(1080 + SHIFT_DOUBLE_TAP_MS);
+-    assert!(due.mode_changed && due.mode == Mode::English, "到时间切英文");
+-    assert_eq!(due.commit.as_deref(), Some("nihao"));
+-    assert_eq!(due.wake_after_ms, 0);
++    assert!(release.mode_changed && release.mode == Mode::English, "松开就切");
++    assert_eq!(release.commit.as_deref(), Some("nihao"), "字母原样上屏");
++    assert_eq!(release.wake_after_ms, 0, "不用叫 tick");
++    assert!(!session.composing());
++    assert!(!session.tick(1080 + SHIFT_DOUBLE_TAP_MS).mode_changed, "只切一次");
+ }
+ 
+ #[test]
+ fn shift_double_tap_next_key_toggles_first() {
+-    use wowtype_core::session::{KeyAction, Mode};
++    use wowtype_core::session::Mode;
+     // 单按以后紧接着打字：这个键照切了以后的模式处理，第一下不再撤
+     let mut session = double_tap_session();
+     tap_shift(&mut session, 1000);
+@@ -1972,21 +1968,6 @@ fn shift_double_tap_next_key_toggles_first() {
+     assert!(!session.tick(9000).mode_changed, "已经切过了");
+     let (_, again) = tap_shift(&mut session, 1250);
+     assert!(again.mode_changed && again.mode == Mode::Chinese, "中间打过字，再单按是切回中文，不是双击");
+-    // 打到一半时等着的那一下，被外壳自己处理掉的键（OBSERVE）打断也先切，frame 里带着 mode_changed
+-    let mut session = double_tap_session();
+-    type_keys(&mut session, "ni");
+-    tap_shift(&mut session, 1000);
+-    let observed = session.key(&Key { keysym: u32::from(b'1'), action: KeyAction::Observe, ..Key::default() });
+-    assert!(observed.mode_changed && observed.mode == Mode::English);
+-    // 打到一半单按：等的时候编辑区留着，切的时候字母原样上屏
+-    let mut session = double_tap_session();
+-    type_keys(&mut session, "nihao");
+-    let (_, release) = tap_shift(&mut session, 1000);
+-    assert!(release.commit.is_none() && session.composing(), "等双击时拼音还在");
+-    let due = session.tick(2000);
+-    assert!(due.mode_changed && due.mode == Mode::English);
+-    assert_eq!(due.commit.as_deref(), Some("nihao"));
+-    assert!(!session.composing());
+     // Shift+字母（单按以后又按住 Shift 打大写）：第二下不是单按，第一下照切，A 在英文里交给应用
+     let mut session = double_tap_session();
+     tap_shift(&mut session, 1000);
+@@ -2011,22 +1992,27 @@ fn shift_double_tap_cancels_toggle() {
+     let later = session.tick(1360 + SHIFT_DOUBLE_TAP_MS * 3);
+     assert!(!later.mode_changed && later.mode == Mode::Chinese, "过了时间也不切");
+     assert!(type_keys(&mut session, "a").handled, "还是中文");
+-    // 打到一半双击：拼音留着，什么也不上屏
++    // 打到一半双击：字母第一下就上屏了（#399 以后不等），模式还是两下抵掉，接着打的是中文
+     let mut session = double_tap_session();
+     type_keys(&mut session, "nihao");
+     let (_, first) = tap_shift(&mut session, 1000);
++    assert_eq!((first.mode, first.commit.as_deref()), (Mode::English, Some("nihao")));
+     let (_, second) = tap_shift(&mut session, 1250);
+-    assert!(first.commit.is_none() && second.commit.is_none() && !second.mode_changed);
+-    assert!(session.composing());
++    assert!(second.mode_changed && second.mode == Mode::Chinese && second.commit.is_none());
+     assert!(!session.tick(5000).mode_changed);
+-    assert_eq!(type_keys(&mut session, "<sp>").commit.as_deref(), Some("你好"));
+-    // 有「译」的循环（中 → 英 → 译）里双击也不动
+-    let mut session = double_tap_session();
+-    session.configure(Config { translate_mode: true, shift_double_tap: true, ..Config::default() });
+-    tap_shift(&mut session, 1000);
+-    tap_shift(&mut session, 1250);
+-    assert!(!session.tick(5000).mode_changed);
+-    assert_eq!(session.mode(), Mode::Chinese);
++    assert_eq!(type_keys(&mut session, "nihao<sp>").commit.as_deref(), Some("你好"));
++    // 有「译」的循环（中 → 英 → 译）里双击也不动；打到一半也一样，不能停在「译」里
++    for composing in [false, true] {
++        let mut session = double_tap_session();
++        session.configure(Config { translate_mode: true, shift_double_tap: true, ..Config::default() });
++        if composing {
++            type_keys(&mut session, "nihao");
++        }
++        tap_shift(&mut session, 1000);
++        tap_shift(&mut session, 1250);
++        assert!(!session.tick(5000).mode_changed);
++        assert_eq!(session.mode(), Mode::Chinese, "打到一半：{composing}");
++    }
+     // 连按三下：前两下抵掉，第三下照常切
+     let mut session = double_tap_session();
+     tap_shift(&mut session, 1000);
+@@ -2045,16 +2031,12 @@ fn shift_double_tap_slow_second_tap_toggles_again() {
+     assert_eq!(session.mode(), Mode::English);
+     let (_, second) = tap_shift(&mut session, 1080 + SHIFT_DOUBLE_TAP_MS + 50);
+     assert!(second.mode_changed && second.mode == Mode::Chinese);
+-    // 打到一半、定时器没来（或者晚了）：过了间隔才按下的第二下先让第一下切（字母上屏），
+-    // 这时已经没在打字了，第二下松开就切
++    // 打到一半也一样：第一下切英文、字母上屏，第二下再切回来
+     let mut session = double_tap_session();
+     type_keys(&mut session, "ni");
+-    tap_shift(&mut session, 1000);
+-    let late = 1080 + SHIFT_DOUBLE_TAP_MS + 1;
+-    let press = session.key(&shift(keysym::SHIFT_L, false, late));
+-    assert!(press.mode_changed && press.mode == Mode::English, "按下时第一下切");
+-    let release = session.key(&shift(keysym::SHIFT_L, true, late + 80));
+-    assert!(release.mode_changed && release.mode == Mode::Chinese && release.wake_after_ms == 0);
++    assert_eq!(tap_shift(&mut session, 1000).1.commit.as_deref(), Some("ni"));
++    let (_, second) = tap_shift(&mut session, 1080 + SHIFT_DOUBLE_TAP_MS + 1);
++    assert!(second.mode_changed && second.mode == Mode::Chinese);
+     // 第二下按在间隔里、按太久（不算单按）：第一下不撤，第二下不切
+     let mut session = double_tap_session();
+     tap_shift(&mut session, 1000);
+@@ -2062,15 +2044,6 @@ fn shift_double_tap_slow_second_tap_toggles_again() {
+     let held = session.key(&shift(keysym::SHIFT_L, true, 1900));
+     assert!(!held.mode_changed && held.mode == Mode::English);
+     assert!(!session.tick(9000).mode_changed);
+-    // 打到一半时也一样，第二下按着时不切，等它松开
+-    let mut session = double_tap_session();
+-    type_keys(&mut session, "ni");
+-    tap_shift(&mut session, 1000);
+-    session.key(&shift(keysym::SHIFT_L, false, 1200));
+-    assert!(!session.tick(1080 + SHIFT_DOUBLE_TAP_MS + 10).mode_changed, "第二下按着时不切，等它松开");
+-    let held = session.key(&shift(keysym::SHIFT_L, true, 1900));
+-    assert!(held.mode_changed && held.mode == Mode::English);
+-    assert!(!session.tick(9000).mode_changed);
+ }
+ 
+ #[test]
+@@ -4294,20 +4267,27 @@ fn one_shot_abandon_returns() {
+     let frame = session.key(&shift_enter);
+     assert_eq!(frame.commit.as_deref(), Some("你好"));
+     assert!(frame.mode_changed && frame.mode == Mode::Chinese);
+-    // 单按 Shift：不翻了，回原模式（英文），原文原样上屏（和离开「译」一样）
++    // 单按 Shift：不翻了，松开就回原模式（英文），原文原样上屏（和离开「译」一样）
+     let mut session = one_shot_session(t, true);
+     session.set_mode(Mode::English);
+     double_tap(&mut session, 1000);
+     type_keys(&mut session, "nihao<sp>");
+-    let frame = single_tap(&mut session, 5000);
+-    assert!(frame.mode_changed);
++    let (_, frame) = tap_shift(&mut session, 5000);
++    assert!(frame.mode_changed && frame.wake_after_ms == 0, "不用等双击：再按一下也是回去");
+     assert_eq!((frame.mode, frame.commit.as_deref()), (Mode::English, Some("你好")));
+-    // 「译」里再双击：一样回去，接着单按照常切中英
+-    let mut session = one_shot_session(t, true);
+-    double_tap(&mut session, 1000);
+-    let frame = double_tap(&mut session, 5000);
+-    assert!(frame.mode_changed && frame.mode == Mode::Chinese);
+-    assert_eq!(single_tap(&mut session, 9000).mode, Mode::English);
++    // 「译」里再双击：一样回去（攒着的原文第一下就上屏了），接着单按照常切中英
++    for typed in [false, true] {
++        let mut session = one_shot_session(t, true);
++        double_tap(&mut session, 1000);
++        if typed {
++            type_keys(&mut session, "nihao<sp>");
++        }
++        let (_, first) = tap_shift(&mut session, 5000);
++        assert_eq!(first.commit.as_deref(), typed.then_some("你好"));
++        let (_, frame) = tap_shift(&mut session, 5250);
++        assert!(frame.mode_changed && frame.mode == Mode::Chinese && frame.commit.is_none());
++        assert_eq!(single_tap(&mut session, 9000).mode, Mode::English);
++    }
+ }
+ 
+ #[test]
+@@ -4332,6 +4312,63 @@ fn one_shot_double_tap_carries_pinyin_into_translate() {
+     assert_eq!((frame.mode, frame.commit.as_deref()), (Mode::English, Some("nihao")));
+ }
+ 
++/// 只有互译只翻一句、中文打到一半时单按才先等（双击要把拼音带进「译」）：等的时候什么都不上屏，
++/// 没等来第二下才切英文。怎么算「没等来」和以前一样。
++#[test]
++fn one_shot_single_tap_while_composing_waits_for_the_second() {
++    use wowtype_core::session::{key_hints::NO_TRANSLATE, KeyAction, Mode, SHIFT_DOUBLE_TAP_MS};
++    let t: &'static FakeTranslator = Box::leak(Box::default());
++    let waiting = || {
++        let mut session = one_shot_session(t, true);
++        type_keys(&mut session, "nihao");
++        let (_, release) = tap_shift(&mut session, 1000);
++        assert!(!release.mode_changed && release.commit.is_none() && session.composing());
++        assert_eq!(u64::from(release.wake_after_ms), SHIFT_DOUBLE_TAP_MS, "叫外壳到时间调 tick");
++        session
++    };
++    // 到了时间
++    let mut session = waiting();
++    let early = session.tick(1080 + 100);
++    assert!(!early.mode_changed && early.mode == Mode::Chinese, "还没到时间");
++    assert_eq!(u64::from(early.wake_after_ms), SHIFT_DOUBLE_TAP_MS - 100);
++    let due = session.tick(1080 + SHIFT_DOUBLE_TAP_MS);
++    assert!(due.mode_changed && due.wake_after_ms == 0);
++    assert_eq!((due.mode, due.commit.as_deref()), (Mode::English, Some("nihao")));
++    // 按了别的键：先切，这个键照英文处理；外壳自己处理掉的键（OBSERVE）也一样
++    let mut session = waiting();
++    let frame = type_keys(&mut session, "a");
++    assert!(frame.mode_changed && !frame.handled, "a 交给应用");
++    assert_eq!((frame.mode, frame.commit.as_deref()), (Mode::English, Some("nihao")));
++    let mut session = waiting();
++    let observed = session.key(&Key { keysym: u32::from(b'1'), action: KeyAction::Observe, ..Key::default() });
++    assert!(observed.mode_changed && observed.mode == Mode::English);
++    // 定时器没来（或者晚了），过了间隔才按下第二下：按下时第一下先切，松开再切回来
++    let mut session = waiting();
++    let late = 1080 + SHIFT_DOUBLE_TAP_MS + 1;
++    let press = session.key(&shift(keysym::SHIFT_L, false, late));
++    assert!(press.mode_changed && press.mode == Mode::English);
++    let release = session.key(&shift(keysym::SHIFT_L, true, late + 80));
++    assert!(release.mode_changed && release.mode == Mode::Chinese && release.wake_after_ms == 0);
++    // 第二下按在间隔里、按太久（不算单按）：按着时不切，松开时第一下照切
++    let mut session = waiting();
++    session.key(&shift(keysym::SHIFT_L, false, 1200));
++    assert!(!session.tick(1080 + SHIFT_DOUBLE_TAP_MS + 10).mode_changed, "第二下按着时不切");
++    let held = session.key(&shift(keysym::SHIFT_L, true, 1900));
++    assert!(held.mode_changed && held.mode == Mode::English);
++    assert!(!session.tick(9000).mode_changed);
++    // 外面定了模式：等着的那一下不再切
++    let mut session = waiting();
++    session.set_mode(Mode::Chinese);
++    assert!(!session.tick(5000).mode_changed && session.composing());
++    // 不能翻译的输入框（密码框）进不了「译」，不用等
++    let mut session = one_shot_session(t, true);
++    for c in "ni".chars() {
++        session.key(&Key { hints: NO_TRANSLATE, ..Key::char(c) });
++    }
++    let (_, release) = tap_shift(&mut session, 1000);
++    assert_eq!((release.mode, release.commit.as_deref()), (Mode::English, Some("ni")));
++}
++
+ #[test]
+ fn one_shot_translate_key_set_mode_and_password_field() {
+     use wowtype_core::session::{key_hints::NO_TRANSLATE, KeyAction::ToggleTranslate, Mode};
+diff --git a/docs/ABI.md b/docs/ABI.md
+index c9ea67e..8b11c1a 100644
+--- a/docs/ABI.md
++++ b/docs/ABI.md
+@@ -28,7 +28,7 @@
+ | 1.11 | 0.5.0 | `KEY_HINT_NO_LEARN`（1 << 4）：确定是密码框，选的词也不学（回车上屏的原始字母串哪里都不学）；加 `wowtype_nnlm_check`（只试着解析字级神经语言模型，不载入引擎，导入前用）；上屏以后的联想：`WowtypeSessionConfig` 末尾加 `association`（默认 0，外壳会画了才开），`WowtypeFrame.panel` 加 4（`WOWTYPE_PANEL_ASSOCIATION`），加 `wowtype_session_association`；`wowtype_engine_predict_next` 把学到的搭配排在模型的前面。退格把句首词退回编辑区、Esc 放弃、上屏后紧接着按退格时撤销学到的（会话里做，外壳不用改）；存盘挪出按键线程：加 `wowtype_engine_save_user_dict_async`、`_save_history_async`（锁里抄一份、引擎自己的线程写，连着的合并成一次）、`wowtype_engine_save_wait`（等写完，进程退出、外壳析构、换词库前调），同步的两个 save 照旧（先等后台排着的写完），`wowtype_engine_free` 也先写完 |
+ | 1.12 | 0.6.0 | 中文标点自动配对：`WowtypeSessionConfig` 末尾加 `auto_pair_punct`（默认 0，外壳会挪光标、删字了才开），`WowtypeFrame` 末尾加 `cursor_delta`（commit 落到应用以后把光标挪几格，负数左移）、`delete_next`（这次没接的退格要连光标后的右标点一起删），`WowtypeKey` 末尾加 `next_char`（光标后一个字）和 `KEY_HINT_NEXT_CHAR`（1 << 5，`next_char` 为 0 是光标后确实没有字，有选区时别带）；打字统计（默认关）：加 `wowtype_stats_new`、`_free`、`_set_enabled`、`_enabled`、`_key`、`_commit`、`_flush`、`_wait`、`_clear`、`_now_ms`、`WOWTYPE_STATS_SENSITIVE`。记录器新建时关着（不读不建文件、不起线程），外壳按 `TypingStats` 打开；只记按天的聚合计数（字符数和类别、活跃毫秒、各键按下次数、模式和双拼方案的字数、候选位置），不记文字、拼音、按键顺序和时刻，带 `WOWTYPE_STATS_SENSITIVE`（密码框）的整个不算；按键和上屏只改内存，写文件在记录器自己的线程，`_free` 等写完。`WowtypeCandidateInfo` 末尾加 `index`（候选在列表里的位置，1 起），`WowtypeFrame` 末尾加 `choice_index`（这次上屏的候选位置，不是选候选为 0） |
+ | 1.13 | 0.7.0 | 核心能在 Windows（MSVC）上编（`core/src/platform.rs`），接口不变；`wowtype_stats_key` 的 `platform` 加 2 = Windows（扫描码，扩展键或上 0xE000，只传按下）；`wowtype_engine_load_history` 和引擎里已有的合并（同一条留最近用过的），`wowtype_engine_load_user_dict` 已经有的词留大的频次，新建的引擎上读和以前一样 |
+-| 1.14 | 0.7.2 | 双击 Shift 不切换（#253）：`WowtypeSessionConfig` 末尾加 `shift_double_tap`（默认 0）。开着时单按 Shift 先不切，`frame->wake_after_ms` 叫外壳过一会儿调 `_tick`；0.35 秒以内又单按一下两下都不算（模式不变，没有 `mode_changed`）。没等到第二下：按别的键（`KEY_ACTION_OBSERVE` 也算，这个键照切了以后的模式处理）、到了时间（`_tick`）、第二下没算成单按时切，这些 frame 都可能带 `mode_changed`（打到一半切英文时还有 `commit`），外壳要跟上；`_set_mode` 让等着的那一下作废 |
++| 1.14 | 0.7.2 | 双击 Shift 不切换（#253）：`WowtypeSessionConfig` 末尾加 `shift_double_tap`（默认 0）。开着时单按 Shift 先不切，`frame->wake_after_ms` 叫外壳过一会儿调 `_tick`；0.35 秒以内又单按一下两下都不算（模式不变，没有 `mode_changed`）。没等到第二下：按别的键（`KEY_ACTION_OBSERVE` 也算，这个键照切了以后的模式处理）、到了时间（`_tick`）、第二下没算成单按时切，这些 frame 都可能带 `mode_changed`（打到一半切英文时还有 `commit`），外壳要跟上；`_set_mode` 让等着的那一下作废。#310、#399 以后只有开着 `translate_one_shot`、打到一半时才这样等，别的时候松开就切、间隔以内的第二下切回去（见下面「Shift」一行） |
+ | 1.15 | 0.7.2 | 加 `wowtype_engine_set_shuangpin_abbrev`：双拼的简拼（每个键都是声母时当成只打了声母，`sm` -> 什么；同样的键按双拼也读得通时双拼读出来的排在前面，简拼的词只往后加），默认开（#268） |
+ | 1.16 | 0.7.5 | 加 `wowtype_voice_set_silence_timeout`：点按说话时没声音多久自动结束（毫秒，默认 1500），0 是不因静音结束，只有再按一次热键、`_cancel` 或到了单次最长录音 2 分钟才结束；长按说话不受影响（#285） |
+ | 1.17 | 0.7.6 | 互译只翻一句（#191）：`WowtypeSessionConfig` 末尾加 `translate_one_shot`（默认 0，`translate_mode` 时才起作用）。开着时单按 Shift 只在中 ↔ 英之间切；开着 `shift_double_tap` 时 0.35 秒以内单按两下不再两下都不算，而是进「译」（打到一半的拼音带进去，进不了「译」时照旧两下都不算）。怎么进的「译」（双击、`KEY_ACTION_TOGGLE_TRANSLATE`、`_set_mode`）都只翻一句：译文上屏（回车、空格；按过回车、译好了才上屏的在 `_tick` 的 frame 里）、Esc（攒着原文时清空，什么都没打时也算）、Shift+回车、单按 Shift、在「译」里再双击 / 按互译键都回到进来前的模式，这些 frame 带 `mode_changed`，外壳要跟上（`_key` 的 frame 也看）。Shift 的按下不再清掉会话记着的 `hints`（外壳报 Shift 时不带提示，密码框里双击进不了「译」） |
+@@ -94,7 +94,7 @@
+ | 展开面板 | 6×6 一屏；方向键移光标，第一行再按上收起，PgUp / PgDn、`- =` 一次一屏，数字选光标那一行的第几个，空格选光标处，Esc 收起；别的键先收起再照常处理。收起后停在光标那一页 |
+ | 标点、符号（1.10） | 打字途中：先上屏候选（光标在句首词上时接着选，直到整句上屏），再上屏它（全角样式下有中文标点的换成中文标点，数字写法里的符号保持英文）；没在打字：有中文标点的换成中文标点上屏，半角样式、数字写法里的符号、没有中文写法的（`/ + @`）交给应用。顿号、问号这类没有半角形态的数字后面照常换成中文标点（`1\` → `1、`）。数字后面保持半角的标点，紧接着按退格删掉、再按同一个键时出中文标点（`1,` 退格 `,` → `1，`，#336；只认紧接着的那一下，应用报 `prev_char` 时核对删掉的确实是它）。引号左右交替的状态每个会话一份 |
+ | 数字（没在打字，1.10） | 汉字后面要补空格（`auto_space`）时连空格一起上屏，否则交给应用 |
+-| Shift（1.10） | 单按切换中 → 英 →（`translate_mode` 时）译 → 中，设了 `translate_key` 时只在中 ↔ 英之间切（在「译」里回中文）：按下时带 Ctrl / Alt / Super、开着面板不算；自动重复不重新计时；松开时按键码认；中间按了别的键（外壳自己处理掉的用 `KEY_ACTION_OBSERVE` 报）不算；按住超过 `shift_tap_ms` 不算。切英文时打到一半的原样上屏，离开「译」时原文原样上屏。开着 `shift_double_tap`（1.14）时单按先等 0.35 秒（`SHIFT_DOUBLE_TAP_MS`）：这么久以内又按下 Shift 并单按，两下都不算（JetBrains 的双击 Shift）；按了别的键、到了时间（`_tick`）、第二下按晚了或没算成单按时第一下照切。开着 `translate_one_shot`（1.17）时单按只在中 ↔ 英之间切（在「译」里回到进来前的模式），双击进出「译」、只翻一句 |
++| Shift（1.10） | 单按切换中 → 英 →（`translate_mode` 时）译 → 中，设了 `translate_key` 时只在中 ↔ 英之间切（在「译」里回中文）：按下时带 Ctrl / Alt / Super、开着面板不算；自动重复不重新计时；松开时按键码认；中间按了别的键（外壳自己处理掉的用 `KEY_ACTION_OBSERVE` 报）不算；按住超过 `shift_tap_ms` 不算。切英文时打到一半的原样上屏，离开「译」时原文原样上屏。单按松开就切，打到一半也一样（#399）。开着 `shift_double_tap`（1.14）时记着切之前的模式，0.35 秒（`SHIFT_DOUBLE_TAP_MS`）以内又按下 Shift 并单按就切回去，两下都不算（JetBrains 的双击 Shift）；第一下已经上屏的字母、原文不收回来。开着 `translate_one_shot`（1.17）时单按只在中 ↔ 英之间切（在「译」里回到进来前的模式），双击进出「译」、只翻一句；双击要把打到一半的拼音带进「译」，所以中文打到一半时单按先不切，等 0.35 秒（`wake_after_ms`）：按了别的键、到了时间（`_tick`）、第二下按晚了或没算成单按时才切 |
+ | 设置里的快捷键（1.10） | 外壳认出 ToggleKey、TranslateModeKey 后带上 `KEY_ACTION_TOGGLE_MODE` / `_TOGGLE_TRANSLATE` 交给 `_key`（开着面板时别带）。切换键：中 ↔ 英，在「译」里回中文；互译键：进「译」（打到一半的拼音带进去；开着 `translate_one_shot` 时只翻一句，1.17），在「译」里回到进来前的模式（翻译不能用了也回得去）；没有「译」或带 `KEY_HINT_NO_TRANSLATE` 时 `handled` 为 0，键交给应用 |
+ | 英文模式（1.10） | 只管汉字后面打字母、数字时补空格，别的键交给应用 |
+ | 互译（1.10） | 上屏的字攒成原文（`frame->translate_*`），0.5 秒没再打字（句末标点立刻）发请求，`frame->wake_after_ms` 时外壳调 `_tick`；没在打拼音时：回车上屏译文（没译完先记下，译好了在 `_tick` 的 commit 里）、Shift+回车上屏原文、空格上屏译文、Esc 清空、退格删原文、方向键吃掉、数字和符号进原文。`translate_one_shot`（1.17）时上屏译文、上屏原文、Esc 以后回到进来前的模式（`mode_changed`，可能在 `_tick` 里） |
+diff --git a/docs/CONFIG.md b/docs/CONFIG.md
+index 3ab8e24..8b1c731 100644
+--- a/docs/CONFIG.md
++++ b/docs/CONFIG.md
+@@ -39,7 +39,8 @@ dbus-send --session --dest=org.fcitx.Fcitx5 /controller \
+ 不想每次都 Shift 一路切过去、翻完再切回来，在「翻译」页打开「**双击 Shift 单次互译**」（`TranslateOneShot=True`，#191）：
+ 单按 Shift 只在中英之间切；0.35 秒内连按两下 Shift（或按互译的快捷键）进「译」，只翻这一句，
+ 译文上屏后自动回到原来的中文或英文（`Esc`、`Shift+回车`、单按 Shift 算放弃，一样回去；在「译」里再双击也回去）。
+-拼音打到一半时双击，打的拼音会带进「译」接着打。关着（默认）时和以前一样：连按两下 Shift 不切换（JetBrains 的双击 Shift）。
++拼音打到一半时双击，打的拼音会带进「译」接着打；为了等这第二下，开着它时打到一半单按 Shift 要过 0.35 秒才切到英文。
++关着（默认）时和以前一样：连按两下 Shift 不切换（JetBrains 的双击 Shift），单按松开就切。
+ 左 Shift 被 fcitx5 拿去「临时切换输入法」时切不到「译」，用右 Shift，或在设置「输入」页打开「Shift 只给 WowType 用」。
+ 
+ 切到「译」后照常打中文，用起来和微信输入法的「中英互译」一样：打的字攒在候选框里（顶上写着「中→英 互译」），
+@@ -244,14 +245,14 @@ Lexicon=
+ | `ShuangpinScheme` | 双拼方案：`Ziranma` 自然码、`Xiaohe` 小鹤、`Microsoft` 微软、`Sogou` 搜狗、`ABC` 智能 ABC、`Ziguang` 紫光、`PinyinJiajia` 拼音加加 |
+ | `ShuangpinShowKeys` | 双拼时编辑区显示打的键（`uivs`），不翻成全拼（`shi'zhong`），中英混打时看得出打了什么。默认 `False` |
+ | `ShuangpinAbbrev` | 双拼的简拼（#268）：每个键都是声母时也当成只打了声母，`sm` 出「什么」（zh ch sh 用方案里的声母键，自然码、小鹤是 `v` `i` `u`；`s` 和全拼的简拼一样，s、sh 开头的都算）。同样的键按双拼也读得通、有词时（小鹤的 `zg` 是 zeng），双拼读出来的排在前面，简拼的词（词库里的整词）接在它的前五个后面，不顶掉双拼的字。默认 `True` |
+-| `ShiftToggle` | 单按哪个 Shift 切中英文：`Both`、`Left`、`Right`、`Off`。0.35 秒以内连按两下（双击）两下都不算，JetBrains 的双击 Shift 不会切中英文（#253）；单按以后接着打字照切了以后的模式打，不接着打时 0.35 秒后才切、弹提示。fcitx5 自己的全局快捷键（「临时切换输入法」「切换输入法」「向前切换输入法」等任何一项）里用了同一个 Shift 时，fcitx5 先处理，WowType 收不到；设置界面「输入」页会提示，并能一键把 Shift 从 fcitx5 那边去掉（改的是 `~/.config/fcitx5/config`，关掉开关就还原；这个文件写不了时提示「只在这次有效」，NixOS 见[安装说明](INSTALL.md#单按-shift-在-nixos-上)） |
++| `ShiftToggle` | 单按哪个 Shift 切中英文：`Both`、`Left`、`Right`、`Off`。松开就切、弹提示，打到一半的字母原样上屏；0.35 秒以内又按一下（双击）就切回来，JetBrains 的双击 Shift 不会切中英文（#253；打到一半时双击，字母已经上屏了，收不回来）。fcitx5 自己的全局快捷键（「临时切换输入法」「切换输入法」「向前切换输入法」等任何一项）里用了同一个 Shift 时，fcitx5 先处理，WowType 收不到；设置界面「输入」页会提示，并能一键把 Shift 从 fcitx5 那边去掉（改的是 `~/.config/fcitx5/config`，关掉开关就还原；这个文件写不了时提示「只在这次有效」，NixOS 见[安装说明](INSTALL.md#单按-shift-在-nixos-上)） |
+ | `InitialMode` | 从别的输入法切到 WowType、开机后第一次用时的模式：`Chinese`（默认）、`English`、`Last`（和上次切走时一样）。换窗口不算，中英文照旧全局保持（要换窗口也定一次，见 `WindowMode`）；关了 Shift 切换（`ShiftToggle=Off`）、也没另设切换键（`ToggleKey`）时总是中文（`TranslateModeKey` 只进出「译」，不算）。macOS 上每个应用记着自己的中英文：输入法停用以后系统现在用的不是 WowType（切到了别的输入法；密码框里系统临时换成英文键盘不算）就记一笔，之后每个应用第一次用到 WowType 时按这一项定一次，换应用、换窗口不动；`Last` 是每个应用和它上次一样 |
+ | `WindowMode` | 换到新窗口、新应用时的默认中 / 英（#254）：`Same`（默认，保持当前模式，和以前一样：Linux 上所有窗口一个，macOS、Windows 上每个应用记着自己的）、`Chinese`、`English`。选了中 / 英以后，每次切到一个窗口、应用都先定成它；在窗口里用 Shift 切了只算这一次，切走再回来又按这一项定。从别的输入法切回来的那一下按 `InitialMode`。关了 Shift 切换、也没另设切换键时总是中文（同 `InitialMode`）。Linux 上是输入框获得焦点时；macOS 上看应用和它最前面的窗口换没换，同一个窗口里换输入框不算；Windows 上看输入框所在的顶层窗口换没换、应用从别处切回来，打到一半切走又切回来的接着打、不换。设置界面「输入 → 默认状态 → 默认中/英文」（Windows 设置窗口在「常规」页） |
+ | `PunctuationStyle` | 标点样式，设置界面「输入 → 默认状态 → 默认全角/半角」：`Fullwidth` 全角中文标点（默认）、`Halfwidth` 半角英文标点 |
+ | `VoiceKey` | fcitx5 的键名，如 `Alt_R`、`Control_R`、`Menu`、`F8` |
+ | `ToggleKey` | 另设一个切换中 / 英文的快捷键（fcitx5 键名，如 `Control+Shift+space`），留空不用；单按 Shift 照常。在「译」里按回到中文。fcitx5 自己的全局快捷键先处理：`Control+space` 默认是 fcitx5「切换启用/禁用输入法」的键（macOS 上是系统「选择上一个输入法」的键），设成它 WowType 收不到，所以设置里不再列它；Linux 设置界面会提示被 fcitx5 占着的键 |
+ | `TranslateModeKey` | 进出「译」的快捷键（如 `Control+Shift+Y`），留空不用：按它进「译」（打到一半的拼音带进去；开着 `TranslateOneShot` 时只翻一句），在「译」里再按回到进来前的模式；设了以后单按 Shift 只在中 ↔ 英之间切（在「译」里单按回中文）。互译没打开、翻译没配好、密码框里这个键交给应用。和 `ToggleKey` 设成同一个键时算这个 |
+-| `TranslateOneShot` | 双击 Shift 单次互译（#191），默认 `False`：和以前一样，连按两下 Shift 不切换。`True`：单按 Shift 只在中 ↔ 英之间切，0.35 秒内连按两下 Shift 进「译」；双击、`TranslateModeKey` 进的「译」都只翻一句，译文上屏、`Esc`、`Shift+回车`、单按 Shift 以后回到进来前的模式。设置里在「翻译」页，三端一样 |
++| `TranslateOneShot` | 双击 Shift 单次互译（#191），默认 `False`：和以前一样，连按两下 Shift 不切换。`True`：单按 Shift 只在中 ↔ 英之间切，0.35 秒内连按两下 Shift 进「译」；双击、`TranslateModeKey` 进的「译」都只翻一句，译文上屏、`Esc`、`Shift+回车`、单按 Shift 以后回到进来前的模式。打到一半时双击会把拼音带进「译」，所以打到一半单按 Shift 要等 0.35 秒才切到英文。设置里在「翻译」页，三端一样 |
+ | `EmojiKey` | 表情面板快捷键，fcitx5 的键名，如 `Super+period`、`Control+semicolon`；留空不用快捷键。macOS 上默认 `Control+period`，`Super` 当 `Control`（见 [macOS](#macos)） |
+ | `TranslateTarget` | 互译语言：`en` 英、`ja` 日、`ko` 韩、`fr` 法、`de` 德、`es` 西、`ru` 俄、`pt` 葡、`it` 意、`vi` 越、`th` 泰、`id` 印尼、`ar` 阿 |
+ | `TranslateBaseUrl`、`TranslateModel` | 翻译服务（OpenAI 格式）的地址和模型，见[互译](#互译)。地址是 `https://index-translate.bilibili.com/v1` 时是[哔哩哔哩](#哔哩哔哩index-translate)，模型可以空着（用 `Index-Translate-2B`）、不用 Key |
+diff --git a/fcitx5-addon/README.md b/fcitx5-addon/README.md
+index f5d3817..48d9249 100644
+--- a/fcitx5-addon/README.md
++++ b/fcitx5-addon/README.md
+@@ -147,7 +147,7 @@ bigram 格式（可选）：
+ | `WOWTYPE_SHUANGPIN_SCHEME` | 双拼方案：`ziranma`、`xiaohe`、`microsoft`、`sogou`、`abc`、`ziguang`、`pinyinjiajia`；设了就打开双拼 |
+ | `WOWTYPE_WUBI` | 五笔码表 `wubi86.tsv` 的路径（选了五笔时才载入），默认在用户数据目录、`/usr/share/wowtype` 里找 |
+ | `WOWTYPE_SHIFT_TOGGLE` | 单按哪个 Shift 切英文：`both`（默认）、`left`、`right`、`off` |
+-| `WOWTYPE_SHIFT_DOUBLE_TAP` | `0` 时单按 Shift 立刻切换（默认先等 0.35 秒，这么久以内再单按一下两下都不算，JetBrains 的双击 Shift 不会切中英文） |
++| `WOWTYPE_SHIFT_DOUBLE_TAP` | `0` 时不认双击 Shift，按一下切一次（默认 0.35 秒以内的第二下切回来，两下等于没按，JetBrains 的双击 Shift 不会切中英文） |
+ | `WOWTYPE_TRADITIONAL` / `WOWTYPE_S2T` | 繁体输出 / 简繁表路径 |
+ | `WOWTYPE_VERTICAL` | `1` 候选竖排 |
+ | `WOWTYPE_VOICE_KEY` | 语音键（fcitx5 键名），`none` 关掉语音 |
+diff --git a/fcitx5-addon/src/wowtype_engine.cpp b/fcitx5-addon/src/wowtype_engine.cpp
+index b993aa0..6dc6ece 100644
+--- a/fcitx5-addon/src/wowtype_engine.cpp
++++ b/fcitx5-addon/src/wowtype_engine.cpp
+@@ -1484,8 +1484,8 @@ void WowtypeEngine::applyConfig() {
+                        : name == "off" || name == "0" ? WowtypeShiftToggle::Off
+                                                       : WowtypeShiftToggle::Both;
+     }
+-    // 双击 Shift 不切换（#253，JetBrains 的双击 Shift）：单按先等 0.35 秒再切。设成 0 立刻切
+-    // （按键测试里大多数用例按这个测，见 key_harness）
++    // 双击 Shift 不切换（#253，JetBrains 的双击 Shift）：0.35 秒以内的第二下切回来。设成 0 不认双击，
++    // 按一下切一次（按键测试里大多数用例按这个测，见 key_harness）
+     shiftDoubleTap_ = true;
+     if (const char *env = std::getenv("WOWTYPE_SHIFT_DOUBLE_TAP"); env && *env) {
+         const std::string value = env;
+@@ -1899,7 +1899,8 @@ void WowtypeEngine::syncSession(WowtypeState *state) {
+     config.wubi_hint = *config_.wubiHint ? 1 : 0;
+     config.association = association_ ? 1 : 0;
+     config.auto_pair_punct = autoPairPunct_ ? 1 : 0;
+-    // 等双击的单按在定时器（tickTranslate）、别的键的 OBSERVE（handleShiftKey）、重置（reset）里切，三处都跟上
++    // 双击 Shift 不切换（#253）。开着单次互译、打到一半时单按先等双击：等着的那一下在定时器（tickTranslate）、
++    // 别的键的 OBSERVE（handleShiftKey）、重置（reset）里切，三处都跟上
+     config.shift_double_tap = shiftDoubleTap_ ? 1 : 0;
+     wowtype_session_configure(state->session_, &config);
+ }
+@@ -3077,7 +3078,7 @@ bool WowtypeEngine::handleShiftKey(fcitx::InputContext *ic, WowtypeState *state,
+     const bool wasExpanded = state->expanded_;
+     const WowtypeFrame *frame = wowtype_session_key(state->session_, &raw);
+     if (isShift && frame && frame->wake_after_ms > 0) {
+-        // 单按 Shift 等双击（#253）：到时间没有第二下就在 tickTranslate 里切
++        // 开着单次互译、打到一半：单按 Shift 等双击，到时间没有第二下就在 tickTranslate 里切
+         scheduleTick(ic, frame->wake_after_ms);
+     }
+     if (!frame || !frame->mode_changed) {
+diff --git a/fcitx5-addon/src/wowtype_engine.h b/fcitx5-addon/src/wowtype_engine.h
+index c5869bf..784dde3 100644
+--- a/fcitx5-addon/src/wowtype_engine.h
++++ b/fcitx5-addon/src/wowtype_engine.h
+@@ -727,7 +727,7 @@ private:
+     /// 配置文件里的双拼方案名（传给核心）。
+     std::string shuangpinScheme_ = "Ziranma";
+     WowtypeShiftToggle shiftToggle_ = WowtypeShiftToggle::Both;
+-    /// 双击 Shift 不切换（#253）；环境变量 WOWTYPE_SHIFT_DOUBLE_TAP=0 时单按立刻切
++    /// 双击 Shift 不切换（#253）；环境变量 WOWTYPE_SHIFT_DOUBLE_TAP=0 时不认双击，按一下切一次
+     bool shiftDoubleTap_ = true;
+     WowtypeInitialMode initialMode_ = WowtypeInitialMode::Chinese;
+     /// 换到新窗口、新应用时的默认模式（#254）；Same 不动，跟以前一样。
+diff --git a/fcitx5-addon/test/key_harness.cpp b/fcitx5-addon/test/key_harness.cpp
+index 3b12fdd..034147f 100644
+--- a/fcitx5-addon/test/key_harness.cpp
++++ b/fcitx5-addon/test/key_harness.cpp
+@@ -2067,9 +2067,9 @@ void runCases(Instance &instance) {
+     }
+     fresh(ic.get());
+     {
+-        // #253：JetBrains 的双击 Shift（到处搜索）不该切中英文。开着双击判断（插件默认，别的用例为了
+-        // 连按不用等，用 WOWTYPE_SHIFT_DOUBLE_TAP=0 关着）：单按先等 0.35 秒，这么久以内又单按一下两下都不算。
+-        // 这里事件循环不走、定时器不来：靠接着按的键让等着的那一下先切（定时器那条路在互译用例里测）
++        // #253：JetBrains 的双击 Shift（到处搜索）不该切中英文。开着双击判断（插件默认，别的用例要连按 Shift，
++        // 用 WOWTYPE_SHIFT_DOUBLE_TAP=0 关着）：单按松开就切，0.35 秒以内又单按一下就切回来，两下都不算。
++        // 开着单次互译时打到一半要先等双击，那条路（定时器、输入框重置）在互译用例里测
+         ::unsetenv("WOWTYPE_SHIFT_DOUBLE_TAP");
+         addon->reloadConfig();
+         const auto label = [&]() { return instance.inputMethodLabel(ic.get()); };
+@@ -2108,38 +2108,28 @@ void runCases(Instance &instance) {
+         tapShift(FcitxKey_Shift_R);
+         settle();
+         check(label() == "中", "#253：再单按回中文：" + label());
+-        // 打到一半单按先等着；等的时候输入框重置（点了别处、换窗口）：那一下照切
+-        type(ic.get(), "ni");
+-        tapShift(FcitxKey_Shift_R);
+-        check(label() == "中", "#253：打到一半单按先等双击：" + label());
+-        ic->focusOut();
+-        ic->focusIn();
+-        check(label() == "英", "#253：等双击时输入框重置，照切英文：" + label());
+-        fresh(ic.get());
++        // 打到一半也一样（#399）：松开就切英文，字母原样上屏，接着按的键照英文交给应用
++        type(ic.get(), "nih");
++        check(tapShift(FcitxKey_Shift_R), "#399：打到一半松开 Shift，照常交给应用");
++        check(ic->committed == "nih" && preedit(ic.get()).empty() && label() == "英",
++              "#399：打到一半单按：松开就切英文、字母原样上屏，不等双击：" + ic->committed + "|" +
++                  preedit(ic.get()) + "|" + label());
+         type(ic.get(), "b");
+-        check(ic->passed == "b" && label() == "英", "#253：重置后是英文：" + ic->passed);
++        check(ic->passed == "b" && label() == "英", "#399：接着打的 b 交给应用：" + ic->passed);
+         fresh(ic.get());
+         tapShift(FcitxKey_Shift_R);
+         type(ic.get(), "ni");
+         check(label() == "中" && preedit(ic.get()) == "ni", "#253：单按回中文，接着打拼音：" + preedit(ic.get()));
+-        // 打到一半双击：拼音留着，什么也不上屏
++        // 打到一半双击：字母第一下就上屏了，第二下切回来，接着打的还是中文
+         tapShift(FcitxKey_Shift_R);
+         tapShift(FcitxKey_Shift_R);
+         settle();
+-        check(ic->committed.empty() && preedit(ic.get()) == "ni" && label() == "中",
+-              "#253：打到一半双击 Shift：拼音留着，不上屏：" + ic->committed + "|" + preedit(ic.get()));
+-        type(ic.get(), "hao<sp>");
+-        check(ic->committed == "你好", "#253：接着打完照常上屏：" + ic->committed);
+-        // 打到一半单按：等的时候拼音还在，接着按键时字母原样上屏、切英文
+-        fresh(ic.get());
+-        type(ic.get(), "nih");
+-        tapShift(FcitxKey_Shift_R);
+-        check(ic->committed.empty() && preedit(ic.get()) == "ni'h" && label() == "中", "#253：打到一半单按：先不上屏：" + ic->committed + "|" + preedit(ic.get()) + "|" + label());
+-        type(ic.get(), "a");
+-        check(ic->committed == "nih" && ic->passed == "a" && label() == "英",
+-              "#253：接着按键：字母原样上屏，切英文，a 交给应用：" + ic->committed + "|" + ic->passed);
++        check(ic->committed == "ni" && preedit(ic.get()).empty() && label() == "中",
++              "#253：打到一半双击 Shift：字母上屏，还是中文：" + ic->committed + "|" + preedit(ic.get()) + "|" +
++                  label());
++        type(ic.get(), "nihao<sp>");
++        check(ic->committed == "ni你好", "#253：接着打的是中文：" + ic->committed);
+         fresh(ic.get());
+-        tapShift(FcitxKey_Shift_R);
+         ::setenv("WOWTYPE_SHIFT_DOUBLE_TAP", "0", 1);
+         addon->reloadConfig();
+         type(ic.get(), "nihao<sp>");
+@@ -3257,7 +3247,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+                      type(ic, "nihao<sp>");
+                  },
+                  expectCommit("你好")});
+-    // #253：单按 Shift 等双击，没有第二下、也没再按键时，到时间在插件的定时器里切（事件循环走着才测得到）
++    // #253：双击 Shift 不切；单按松开就切，事件循环走着、过了双击间隔也不再动
+     auto label = [c](HarnessInputContext *ic) { return c->instance.inputMethodLabel(ic); };
+     auto waitedFrom = std::make_shared<uint64_t>(0);
+     auto tappedLabel = std::make_shared<std::string>();
+@@ -3286,15 +3276,17 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+     s.push_back({"#253：再单按一下，马上切回中文",
+                  [](HarnessInputContext *ic) { tapKey(ic, FcitxKey_Shift_R); },
+                  [label](HarnessInputContext *ic) { return label(ic) == "中"; }});
+-    s.push_back({"#253：打到一半单按先等，0.35 秒后定时器里切英文、字母原样上屏",
+-                 [reset, label, tappedLabel](HarnessInputContext *ic) {
++    s.push_back({"#399：打到一半单按，松开就切英文、字母原样上屏",
++                 [reset, label, tappedLabel, waitedFrom](HarnessInputContext *ic) {
+                      reset(ic);
+                      type(ic, "ni");
+                      tapKey(ic, FcitxKey_Shift_R);
+-                     *tappedLabel = label(ic);
++                     *tappedLabel = label(ic) + "|" + ic->committed;
++                     *waitedFrom = now(CLOCK_MONOTONIC);
+                  },
+-                 [label, tappedLabel](HarnessInputContext *ic) {
+-                     return *tappedLabel == "中" && label(ic) == "英" && ic->committed == "ni";
++                 [label, tappedLabel, waitedFrom](HarnessInputContext *ic) {
++                     return *tappedLabel == "英|ni" && label(ic) == "英" && ic->committed == "ni" &&
++                            now(CLOCK_MONOTONIC) - *waitedFrom > 450000;
+                  }});
+     s.push_back({"#253：单按回中文（等过双击间隔再接着测）",
+                  [waitedFrom](HarnessInputContext *ic) {
+@@ -3304,7 +3296,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+                  [label, waitedFrom](HarnessInputContext *ic) {
+                      return label(ic) == "中" && now(CLOCK_MONOTONIC) - *waitedFrom > 450000;
+                  }});
+-    // #191：互译只翻一句（TranslateOneShot）。双击判断开着（上面 #253 的几步打开的），单按要等定时器切
++    // #191：互译只翻一句（TranslateOneShot）。双击判断开着（上面 #253 的几步打开的）
+     auto oneShotConfig = [c, addon, url](bool on) {
+         std::ofstream(c->configFile) << "Translate=True\nTranslateBaseUrl=" << url
+                                      << "\nTranslateModel=mock\nTranslateTarget=en\nTranslateOneShot="
+@@ -3385,9 +3377,45 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+                  [label](HarnessInputContext *ic) {
+                      return ic->committed.empty() && preedit(ic) == "你好" && label(ic) == "译";
+                  }});
+-    s.push_back({"#191：「译」里单按 Shift 放弃：原文原样上屏，回到中文",
+-                 [](HarnessInputContext *ic) { tapKey(ic, FcitxKey_Shift_R); },
+-                 [label](HarnessInputContext *ic) { return ic->committed == "你好" && label(ic) == "中"; }});
++    s.push_back({"#191：「译」里单按 Shift 放弃：松开就回到中文，原文原样上屏",
++                 [label, tappedLabel](HarnessInputContext *ic) {
++                     tapKey(ic, FcitxKey_Shift_R);
++                     *tappedLabel = label(ic) + "|" + ic->committed;
++                 },
++                 [label, tappedLabel](HarnessInputContext *ic) {
++                     return *tappedLabel == "中|你好" && ic->committed == "你好" && label(ic) == "中";
++                 }});
++    // 双击要把打到一半的拼音带进「译」，所以开着单次互译、打到一半时单按先等，到时间在定时器里切
++    s.push_back({"#191：打到一半单按先等双击，0.35 秒后定时器里切英文、字母原样上屏",
++                 [reset, label, tappedLabel](HarnessInputContext *ic) {
++                     reset(ic);
++                     type(ic, "ni");
++                     tapKey(ic, FcitxKey_Shift_R);
++                     *tappedLabel = label(ic) + "|" + ic->committed;
++                 },
++                 [label, tappedLabel](HarnessInputContext *ic) {
++                     return *tappedLabel == "中|" && label(ic) == "英" && ic->committed == "ni";
++                 }});
++    s.push_back({"#191：等双击时输入框重置（点了别处、换窗口）：照切英文",
++                 [label, tappedLabel](HarnessInputContext *ic) {
++                     tapKey(ic, FcitxKey_Shift_R); // 回中文
++                     type(ic, "ni");
++                     tapKey(ic, FcitxKey_Shift_R);
++                     *tappedLabel = label(ic);
++                     ic->focusOut();
++                     ic->focusIn();
++                 },
++                 [label, tappedLabel](HarnessInputContext *ic) {
++                     return *tappedLabel == "中" && label(ic) == "英" && preedit(ic).empty();
++                 }});
++    s.push_back({"#191：单按回中文（等过双击间隔再接着测）",
++                 [waitedFrom](HarnessInputContext *ic) {
++                     tapKey(ic, FcitxKey_Shift_R);
++                     *waitedFrom = now(CLOCK_MONOTONIC);
++                 },
++                 [label, waitedFrom](HarnessInputContext *ic) {
++                     return label(ic) == "中" && now(CLOCK_MONOTONIC) - *waitedFrom > 450000;
++                 }});
+     s.push_back({"#191：关着单次互译：双击 Shift 照旧不切，过了间隔也不切",
+                  [reset, oneShotConfig, waitedFrom](HarnessInputContext *ic) {
+                      oneShotConfig(false);
+@@ -3399,7 +3427,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+                  [label, waitedFrom](HarnessInputContext *ic) {
+                      return now(CLOCK_MONOTONIC) - *waitedFrom > 700000 && label(ic) == "中";
+                  }});
+-    s.push_back({"#253：测完关掉双击判断（别的用例连按不等）",
++    s.push_back({"#253：测完关掉双击判断（别的用例要连按）",
+                  [addon, reset](HarnessInputContext *ic) {
+                      ::setenv("WOWTYPE_SHIFT_DOUBLE_TAP", "0", 1);
+                      addon->reloadConfig();
+@@ -4512,7 +4540,7 @@ int main(int argc, char **argv) {
+     char arg1[] = "--disable=all";
+     char arg2[] = "--enable=wowtype,testim,clipboard";
+     char *args[] = {arg0, arg1, arg2};
+-    // 双击 Shift 不切换（#253）要等 0.35 秒才切：大多数用例连按 Shift、按完马上看模式，关着测；
++    // 双击 Shift 不切换（#253）：0.35 秒以内的第二下会切回来。大多数用例要连按 Shift、按一下切一次，关着测；
+     // runCases 和互译用例里各有一段开着测
+     ::setenv("WOWTYPE_SHIFT_DOUBLE_TAP", "0", 1);
+     Instance instance(3, args);
+diff --git a/macos/ShellTests/Harness.swift b/macos/ShellTests/Harness.swift
+index e881da2..11c02ca 100644
+--- a/macos/ShellTests/Harness.swift
++++ b/macos/ShellTests/Harness.swift
+@@ -111,9 +111,9 @@ func type(_ c: TestController, _ text: String) {
+ private var lastShiftUp: TimeInterval = 0
+ 
+ /// 单按一下 Shift（按下、0.1 秒后松开）。事件时刻和真键盘一样往后走：下一下在上一下松开 0.45 秒以后（不算回弹）。
+-/// 没在打字时松开就切（#310）；打到一半时先等双击，接着跑 run loop，等输入控制器的轮询到时间切、弹出新的
+-/// 「中 / 英」提示（CI 的机器上定时器可能晚一些，最多等 1.5 秒；不该切时等满）。会话按真实时间认双击（#253），
+-/// 所以至少等 0.4 秒，下一下不会和这一下算成双击。wait 为 false 时不等（紧接着按别的键，那个键之前先切）。
++/// 松开就切，打到一半也一样（#310、#399）；开着单次互译、打到一半时先等双击，接着跑 run loop，等输入控制器的
++/// 轮询到时间切、弹出新的「中 / 英」提示（CI 的机器上定时器可能晚一些，最多等 1.5 秒；不该切时等满）。会话按真实
++/// 时间认双击（#253），所以至少等 0.4 秒，下一下不会和这一下算成双击。wait 为 false 时不等（紧接着按别的键）。
+ func tapShift(_ c: TestController, right: Bool = false, wait: Bool = true) {
+     let t = max(ProcessInfo.processInfo.systemUptime, lastShiftUp + 0.45)
+     let before = panel?.aux
+diff --git a/macos/ShellTests/KeyTests.swift b/macos/ShellTests/KeyTests.swift
+index 9618bcf..0b28263 100644
+--- a/macos/ShellTests/KeyTests.swift
++++ b/macos/ShellTests/KeyTests.swift
+@@ -119,8 +119,12 @@ func runKeyTests() {
+         type(c, "nihao")
+         check(f.markedText == "ni'hao", "再按 Shift 回到中文", f.markedText)
+         check(texts.first == "你好" && panel?.aux == nil, "接着打字：候选框换成候选，不再是提示")
+-        tapShift(c)
+-        check(f.text == "abcnihao" && f.markedText.isEmpty, "打到一半按 Shift：字母原样上屏", "\(f.text) 「\(f.markedText)」")
++        // 打到一半：松开就切，不等双击（#399）。不跑 run loop 就该上屏了
++        tapShift(c, wait: false)
++        check(f.text == "abcnihao" && f.markedText.isEmpty && panel?.aux == "英",
++              "打到一半按 Shift：松开就切，字母原样上屏", "\(f.text) 「\(f.markedText)」 \(String(describing: panel?.aux))")
++        // 下一下隔开双击间隔（会话按真实时间认）
++        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.45))
+         tapShift(c, right: true)
+         type(c, "ni")
+         check(f.markedText == "ni", "右 Shift 也能切回中文", f.markedText)
+@@ -138,12 +142,12 @@ func runKeyTests() {
+               "\(String(describing: panel?.aux)) \(texts)")
+         type(c, "ni")
+         check(f.markedText == "ni", "双击 Shift 不切，还是中文", f.markedText)
+-        // 单按以后紧接着打字（不等）：先切英文，字母交给应用，弹「英」
++        // 单按以后紧接着打字（不等）：已经切了英文，字母交给应用，弹「英」
+         press(c, .escape)
+         tapShift(c, wait: false)
+         type(c, "a")
+         check(f.text.hasSuffix("a") && f.markedText.isEmpty && panel?.aux == "英",
+-              "单按以后接着打字：先切英文，a 交给应用", "\(f.text) \(String(describing: panel?.aux))")
++              "单按以后接着打字：a 交给应用", "\(f.text) \(String(describing: panel?.aux))")
+         tapShift(c)
+         type(c, "ni")
+         check(f.markedText == "ni", "单按回中文", f.markedText)
+diff --git a/macos/Sources/App/InputController.swift b/macos/Sources/App/InputController.swift
+index 2b3ee2a..53624a7 100644
+--- a/macos/Sources/App/InputController.swift
++++ b/macos/Sources/App/InputController.swift
+@@ -23,7 +23,7 @@ class WowTypeInputController: IMKInputController {
+     /// 上一次松开 Shift 那个事件的时刻（NSEvent.timestamp）
+     private var lastShiftTap: TimeInterval = -.infinity
+     /// 松开 Shift 以后这么久以内又「按下」的 Shift 不算：Electron 的应用有时把一次按下松开报成两遍
+-    /// （或者晚一点重发原来的事件），人连按两下没有这么快。单按先等双击（#253）、松开时还没切，
++    /// （或者晚一点重发原来的事件），人连按两下没有这么快。0.35 秒以内的第二下会切回去（#253），
+     /// 所以每次松开都记，不然重报的那一遍会被当成双击，单按就切不了
+     static let shiftBounce: TimeInterval = 0.05
+     /// 照哪一版设置配的会话（AppState.configGeneration）
+@@ -64,7 +64,7 @@ class WowTypeInputController: IMKInputController {
+             let mode = self.composer.mode
+             let more = self.composer.pollTranslation()
+             if self.composer.mode != mode {
+-                // 单按 Shift 等双击等到了时间（#253）：这时才切，弹「中 / 英」提示
++                // 开着单次互译、打到一半：单按 Shift 等双击等到了时间，这时才切，弹「中 / 英」提示
+                 self.showModeHint()
+             }
+             if !more {
+diff --git a/macos/Sources/App/SettingsView.swift b/macos/Sources/App/SettingsView.swift
+index ebf2d01..10b2e8f 100644
+--- a/macos/Sources/App/SettingsView.swift
++++ b/macos/Sources/App/SettingsView.swift
+@@ -241,7 +241,8 @@ private let keyboardSettingsURL = URL(string: "x-apple.systempreferences:com.app
+ private let toggleKeyInfo = "按它在中文、英文之间切（在「译」里按回到中文）。单按 Shift 照常能用。"
+ /// 「翻译」页「双击 Shift 单次互译」的说明（和 Linux 设置的一样，#191）
+ private let oneShotInfo = "打开后单按 Shift 只在中文、英文之间切；很快连按两下 Shift（或按互译的快捷键）进「译」，只翻这一句："
+-    + "译文上屏、Esc、Shift+回车或单按 Shift 放弃以后，回到原来的中文或英文。拼音打到一半时连按两下，打的拼音带进「译」接着打。\n\n"
++    + "译文上屏、Esc、Shift+回车或单按 Shift 放弃以后，回到原来的中文或英文。拼音打到一半时连按两下，打的拼音带进「译」接着打；"
++    + "为了等这第二下，打到一半单按 Shift 要过 0.35 秒才切到英文。\n\n"
+     + "关着时和以前一样：单按 Shift 在 中 → 英 → 译 之间切，连按两下 Shift 不切换。"
+ private let translateModeKeyInfo = "按它进「译」，在「译」里再按回到原来的模式。设了它，单按 Shift 就只在中文、英文之间切。\n\n"
+     + "要先在「翻译」页打开互译；没打开、密码框里这个键交给应用。"
+diff --git a/macos/Sources/Shared/Composer.swift b/macos/Sources/Shared/Composer.swift
+index 4746f65..3b60e01 100644
+--- a/macos/Sources/Shared/Composer.swift
++++ b/macos/Sources/Shared/Composer.swift
+@@ -484,8 +484,9 @@ public final class Composer {
+     /// right 是右 Shift（设置里 ShiftToggle 可以只用一边，或者不用 Shift 切换）。
+     /// 判断在会话里（和 Linux 同一套规矩）：中间按了别的键、按住超过 0.5 秒、按下时带着别的修饰键、
+     /// 工具栏或表情面板开着都不算。now 和 clock 是同一个时钟。
+-    /// 单按先不切（双击 Shift 不切换，#253）：叫 onTranslatePoll 开始轮询，到时间没有第二下在
+-    /// pollTranslation 里切；之前按了别的键时在那个键里先切（mode 变了，外壳照常弹提示）。
++    /// 单按松开就切，打到一半也一样（#399）；很快又按一下就切回去（双击 Shift 不切换，#253）。
++    /// 开着单次互译（TranslateOneShot）、打到一半时先不切（双击要把拼音带进「译」）：叫 onTranslatePoll 开始轮询，
++    /// 到时间没有第二下在 pollTranslation 里切；之前按了别的键时在那个键里先切（mode 变了，外壳照常弹提示）。
+     @discardableResult
+     public func shiftChanged(down: Bool, otherModifiers: Bool, now: Double, right: Bool = false) -> Bool {
+         configure() // 翻译器可能刚配好（本地模型下载完）：「译」这一档跟着
+@@ -497,7 +498,7 @@ public final class Composer {
+         raw.time_ms = UInt64(max(now, 0) * 1000)
+         guard let frame = wowtype_session_key(session, &raw) else { return false }
+         if frame.pointee.wake_after_ms > 0 {
+-            // 单按 Shift 等双击（#253）：到时间没有第二下，pollTranslation 里切
++            // 开着单次互译、打到一半：单按 Shift 等双击，到时间没有第二下，pollTranslation 里切
+             onTranslatePoll?()
+         }
+         guard frame.pointee.mode_changed != 0 else { return false }
+@@ -721,7 +722,8 @@ public final class Composer {
+         // 自动配对要能挪应用里的光标：这个输入框现在不能时先不开（sendToSession 每个键看一眼，变了再配）
+         pairing = settings.autoPairPunct && client?.canEditAroundCaret == true
+         config.auto_pair_punct = pairing ? 1 : 0
+-        // 双击 Shift 不切换（#253）：等着的单按在 pollTranslation、observe 的 frame 里切，都跟着 mode_changed
++        // 双击 Shift 不切换（#253）。开着单次互译、打到一半时单按先等双击：在 pollTranslation、observe 的 frame 里切，
++        // 都跟着 mode_changed
+         config.shift_double_tap = 1
+         wowtype_session_configure(session, &config)
+         if isComposing {
+diff --git a/macos/Tests/main.swift b/macos/Tests/main.swift
+index f1837b4..1d94086 100644
+--- a/macos/Tests/main.swift
++++ b/macos/Tests/main.swift
+@@ -108,7 +108,7 @@ func fresh() -> (Composer, FakeClient) {
+     return (Composer(engine: engine, client: client), client)
+ }
+ 
+-/// 外壳的轮询在 at 秒时到了（单按 Shift 等双击，#253）：返回这一下切没切模式。
++/// 外壳的轮询在 at 秒时到了（开着单次互译、打到一半时单按 Shift 等双击）：返回这一下切没切模式。
+ @discardableResult
+ func settleShift(_ c: Composer, at: Double) -> Bool {
+     let mode = c.mode
+@@ -365,10 +365,10 @@ do {
+     type(c, "ni")
+     // 单按 Shift：打到一半切英文，字母原样上屏
+     check(c.shiftChanged(down: true, otherModifiers: false, now: 1.0) == false, "按下 Shift 不切")
+-    check(!c.shiftChanged(down: false, otherModifiers: false, now: 1.2) && c.isComposing,
+-          "0.2 秒内松开算单按：先等双击（#253），拼音还在")
+-    check(settleShift(c, at: 1.6) && c.mode == .english && client.committed == "ni",
+-          "没有第二下：到时间切英文并上屏 ni", client.committed)
++    check(c.shiftChanged(down: false, otherModifiers: false, now: 1.2) && c.mode == .english
++          && client.committed == "ni" && !c.isComposing,
++          "0.2 秒内松开算单按：马上切英文并上屏 ni（#399）", client.committed)
++    check(!settleShift(c, at: 1.6) && c.mode == .english, "过了双击间隔也不再切")
+     check(!c.handle(.char("a")), "英文模式字母交给应用")
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 2.0)
+     _ = c.handle(.char("A", .shift))
+@@ -381,27 +381,26 @@ do {
+ }
+ 
+ do {
+-    // #253：双击 Shift（JetBrains 的到处搜索）不切中英文。单按先等双击间隔，外壳开始轮询
++    // #253：双击 Shift（JetBrains 的到处搜索）不切中英文：第一下松开就切，间隔以内的第二下切回来
+     let (c, client) = fresh()
+     var polled = 0
+     c.onTranslatePoll = { polled += 1 }
+     type(c, "ni")
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 1.0)
+-    check(!c.shiftChanged(down: false, otherModifiers: false, now: 1.08) && polled > 0, "单按以后叫外壳开始轮询")
++    check(c.shiftChanged(down: false, otherModifiers: false, now: 1.08) && polled == 0, "单按松开就切，不用轮询",
++          "\(polled)")
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 1.25)
+-    check(!c.shiftChanged(down: false, otherModifiers: false, now: 1.33), "间隔以内的第二下也不切")
+-    check(!settleShift(c, at: 3.0) && c.mode == .chinese && c.isComposing && client.committed.isEmpty,
+-          "双击 Shift：过了时间也不切，拼音留着", client.committed)
+-    // 单按以后接着按键：这个键之前先切（ni 原样上屏），键照英文交给应用
++    check(c.shiftChanged(down: false, otherModifiers: false, now: 1.33) && c.mode == .chinese
++          && client.committed == "ni" && !c.isComposing,
++          "打到一半双击：字母第一下就上屏了，第二下切回中文", client.committed)
++    check(!settleShift(c, at: 3.0) && c.mode == .chinese, "双击 Shift：过了时间也不切")
++    // 单按以后接着按键：照英文交给应用；再单按一下是切回中文，不算双击
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 5.0)
+     _ = c.shiftChanged(down: false, otherModifiers: false, now: 5.08)
+-    check(!c.handle(.char("a")) && c.mode == .english && client.committed == "ni",
+-          "单按以后接着按键：先切英文，a 交给应用", client.committed)
+-    // 按着 Shift 时按了 Command（别的修饰键）：等着的那一下也先切
+-    _ = c.shiftChanged(down: true, otherModifiers: false, now: 6.0)
+-    _ = c.shiftChanged(down: false, otherModifiers: false, now: 6.08)
+-    c.otherModifierChanged()
+-    check(c.mode == .chinese, "等双击时按了别的修饰键：先切回中文")
++    check(!c.handle(.char("a")) && c.mode == .english, "单按以后接着按键：a 交给应用", client.committed)
++    _ = c.shiftChanged(down: true, otherModifiers: false, now: 5.2)
++    check(c.shiftChanged(down: false, otherModifiers: false, now: 5.28) && c.mode == .chinese,
++          "中间按过键，间隔以内再单按也是切回中文")
+     // 没在打字：单按松开马上切（#310）；过了间隔才按的第二下不算双击，松开再切回来
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 7.0)
+     check(c.shiftChanged(down: false, otherModifiers: false, now: 7.08) && c.mode == .english, "没在打字：单按松开马上切英文")
+@@ -885,7 +884,7 @@ withConfig({ $0.autoSpace = true }) { c, client in
+     check(client.committed == "第 5章abc 你好", "自动加空格", client.committed)
+     _ = c.shiftChanged(down: true, otherModifiers: false, now: 1.0)
+     _ = c.shiftChanged(down: false, otherModifiers: false, now: 1.1)
+-    // 单按以后紧接着打字母：先切英文（#253 等双击时也一样），x 照英文处理
++    // 单按以后紧接着打字母：x 照英文处理
+     check(c.handle(.char("x")) && client.committed.hasSuffix("你好 x"), "英文模式汉字后面的字母补空格", client.committed)
+     check(!c.handle(.char("y")), "字母后面的字母照常交给应用")
+ }
+@@ -1751,6 +1750,27 @@ do {
+     type(r.c, "nihao ")
+     check(r.c.handle(.key(Keysym.escape)) && r.c.mode == .english && r.c.translateSource.isEmpty,
+           "Esc 放弃，回到英文")
++    // 打到一半单按：先等双击（双击要把拼音带进「译」），外壳开始轮询，到时间才切英文
++    r.c.switchMode(to: .chinese)
++    r.client.committed = ""
++    type(r.c, "ni")
++    let polled = r.pollRequests.count
++    r.clock.now += 10
++    _ = r.c.shiftChanged(down: true, otherModifiers: false, now: r.clock.now)
++    check(!r.c.shiftChanged(down: false, otherModifiers: false, now: r.clock.now + 0.08)
++          && r.pollRequests.count == polled + 1 && r.c.isComposing && r.client.committed.isEmpty,
++          "打到一半单按：先等双击，叫外壳开始轮询", "\(r.pollRequests.count - polled)")
++    check(settleShift(r.c, at: r.clock.now + 0.5) && r.c.mode == .english && r.client.committed == "ni",
++          "没有第二下：到时间切英文并上屏 ni", r.client.committed)
++    // 等的时候按了 Command（别的修饰键）：不等了，先切
++    r.c.switchMode(to: .chinese)
++    r.client.committed = ""
++    type(r.c, "ni")
++    r.clock.now += 10
++    _ = r.c.shiftChanged(down: true, otherModifiers: false, now: r.clock.now)
++    _ = r.c.shiftChanged(down: false, otherModifiers: false, now: r.clock.now + 0.08)
++    r.c.otherModifierChanged()
++    check(r.c.mode == .english && r.client.committed == "ni", "等双击时按了别的修饰键：先切英文", r.client.committed)
+     // 打到一半双击：拼音带进「译」；单按放弃：原文原样上屏，回到中文
+     r.c.switchMode(to: .chinese)
+     r.client.committed = ""
+diff --git a/settings/wowtype-config b/settings/wowtype-config
+index 367a2be..f221c40 100755
+--- a/settings/wowtype-config
++++ b/settings/wowtype-config
+@@ -1198,7 +1198,8 @@ TRANSLATE_MODE_KEY_INFO = ("按它进「译」，在「译」里再按回到原
+                            "要先在「翻译」页打开互译；没打开、密码框里这个键交给应用。")
+ # 「翻译」页「双击 Shift 单次互译」的说明（和 macOS 设置的一样，#191）
+ ONE_SHOT_INFO = ("打开后单按 Shift 只在中文、英文之间切；很快连按两下 Shift（或按互译的快捷键）进「译」，只翻这一句："
+-                 "译文上屏、Esc、Shift+回车或单按 Shift 放弃以后，回到原来的中文或英文。拼音打到一半时连按两下，打的拼音带进「译」接着打。\n\n"
++                 "译文上屏、Esc、Shift+回车或单按 Shift 放弃以后，回到原来的中文或英文。拼音打到一半时连按两下，打的拼音带进「译」接着打；"
++                 "为了等这第二下，打到一半单按 Shift 要过 0.35 秒才切到英文。\n\n"
+                  "关着时和以前一样：单按 Shift 在 中 → 英 → 译 之间切，连按两下 Shift 不切换。")
+ 
+ # 合法拼音音节（和 core/src/syllable.rs 的 SYLLABLES 一致，核心的测试会比对；macOS 设置直接用核心的）
+diff --git a/spec/config.json b/spec/config.json
+index 5205bbb..33cd114 100644
+--- a/spec/config.json
++++ b/spec/config.json
+@@ -289,7 +289,7 @@
+      "platforms": ["fcitx5", "settings", "macos", "windows"], "note": "译文用正式语气（默认聊天口吻）"},
+     {"key": "TranslateOneShot", "type": "bool", "default": false,
+      "platforms": ["fcitx5", "settings", "macos", "windows"],
+-     "note": "互译只翻一句（#191）。关（默认）：和以前一样，单按 Shift 中 → 英 → 译 → 中，双击 Shift 两下都不算（#253）。开：单按 Shift 只在中 ↔ 英之间切，0.35 秒内连按两下 Shift 进「译」（打到一半的拼音带进去）；双击、TranslateModeKey 进的「译」都只翻一句，译文上屏、Esc、Shift+回车、单按 Shift 后回到进来前的模式（中或英）。判定在核心会话里（translate_one_shot），没配好互译时不起作用。设置里在「翻译」页"},
++     "note": "互译只翻一句（#191）。关（默认）：和以前一样，单按 Shift 中 → 英 → 译 → 中，双击 Shift 两下都不算（#253）。开：单按 Shift 只在中 ↔ 英之间切，0.35 秒内连按两下 Shift 进「译」（打到一半的拼音带进去）；双击、TranslateModeKey 进的「译」都只翻一句，译文上屏、Esc、Shift+回车、单按 Shift 后回到进来前的模式（中或英）。为了等第二下，打到一半时单按 Shift 要过 0.35 秒才切英文。判定在核心会话里（translate_one_shot），没配好互译时不起作用。设置里在「翻译」页"},
+     {"key": "TranslateLocal", "type": "bool", "default": true,
+      "platforms": ["fcitx5", "settings", "macos", "windows"],
+      "note": "用本地模型（HY-MT）翻译，默认是本地模型",
+diff --git a/windows/src/common/composer.cpp b/windows/src/common/composer.cpp
+index a87ebca..d909f45 100644
+--- a/windows/src/common/composer.cpp
++++ b/windows/src/common/composer.cpp
+@@ -192,7 +192,7 @@ bool Composer::shiftChanged(bool down, bool otherModifiers, uint64_t nowMs, bool
+     raw.time_ms = nowMs;
+     const WowtypeFrame *frame = wowtype_session_key(session_, &raw);
+     if (frame && frame->wake_after_ms > 0 && onTranslatePoll) {
+-        // 单按 Shift 等双击（#253）：到时间没有第二下，pollTranslation 里切
++        // 开着单次互译、打到一半：单按 Shift 等双击，到时间没有第二下，pollTranslation 里切
+         onTranslatePoll(frame->wake_after_ms);
+     }
+     if (!frame || !frame->mode_changed) {
+@@ -374,7 +374,8 @@ void Composer::configure() {
+     c.auto_space = config_.autoSpaceFlags();
+     c.shift_toggle = config_.shiftToggle();
+     c.shift_tap_ms = 0;
+-    // 双击 Shift 不切换（#253）：等着的单按在 pollTranslation、observe 的 frame 里切，都跟着 mode_changed
++    // 双击 Shift 不切换（#253）。开着单次互译、打到一半时单按先等双击：在 pollTranslation、observe 的 frame 里切，
++    // 都跟着 mode_changed
+     c.shift_double_tap = 1;
+     c.translate_mode = translateAvailable();
+     c.translate_key = config_.translateModeKey().has_value();
+diff --git a/windows/src/common/composer.h b/windows/src/common/composer.h
+index 96f7340..415ea26 100644
+--- a/windows/src/common/composer.h
++++ b/windows/src/common/composer.h
+@@ -140,8 +140,9 @@ public:
+     /// 处理一次按下；返回 true 表示吃掉了这个键（不交给应用）。
+     bool handle(const KeyInput &key);
+     /// Shift 的按下 / 松开。这一下切了模式时返回 true。right 是右 Shift。nowMs 是单调时钟（和 clock 同一个）。
+-    /// 单按先不切（双击 Shift 不切换，#253）：会话叫 onTranslatePoll 排定时器，到时间没有第二下在
+-    /// pollTranslation 里切；之前按了别的键时在那个键里先切（mode() 变了，外壳照常更新提示）。
++    /// 单按松开就切，打到一半也一样（#399）；很快又按一下就切回去（双击 Shift 不切换，#253）。
++    /// 开着单次互译（TranslateOneShot）、打到一半时先不切（双击要把拼音带进「译」）：会话叫 onTranslatePoll 排定时器，
++    /// 到时间没有第二下在 pollTranslation 里切；之前按了别的键时在那个键里先切（mode() 变了，外壳照常更新提示）。
+     bool shiftChanged(bool down, bool otherModifiers, uint64_t nowMs, bool right);
+     /// 别的修饰键按下了（Ctrl、Alt、Win）：这次 Shift 不算单按（等双击的那一下单按先切）。
+     void otherModifierChanged();
+diff --git a/windows/tests/composer_test.cpp b/windows/tests/composer_test.cpp
+index 1a13e18..f6d80dd 100644
+--- a/windows/tests/composer_test.cpp
++++ b/windows/tests/composer_test.cpp
+@@ -171,7 +171,7 @@ void pairType(Composer &c, CaretClient &client, const std::string &keys) {
+     }
+ }
+ 
+-/// 外壳的定时器在 at 毫秒时到了（单按 Shift 等双击，#253）：返回这一下切没切模式。
++/// 外壳的定时器在 at 毫秒时到了（开着单次互译、打到一半时单按 Shift 等双击）：返回这一下切没切模式。
+ bool settleShift(Composer &c, uint64_t at) {
+     const auto mode = c.mode();
+     const auto clock = c.clock;
+@@ -1020,10 +1020,10 @@ int main(int argc, char **argv) {
+         auto [c, client] = fresh();
+         type(*c, "ni");
+         check(!c->shiftChanged(true, false, 1000, false), "按下 Shift 不切");
+-        check(!c->shiftChanged(false, false, 1200, false) && c->isComposing(),
+-              "0.2 秒内松开算单按：先等双击（#253），拼音还在");
+-        check(settleShift(*c, 1600) && c->mode() == Composer::Mode::English && client->committed == "ni",
+-              "没有第二下：到时间切英文并上屏 ni", client->committed);
++        check(c->shiftChanged(false, false, 1200, false) && c->mode() == Composer::Mode::English &&
++                  client->committed == "ni" && !c->isComposing(),
++              "0.2 秒内松开算单按：马上切英文并上屏 ni（#399）", client->committed);
++        check(!settleShift(*c, 1600) && c->mode() == Composer::Mode::English, "过了双击间隔也不再切");
+         check(!c->handle(KeyInput::character('a')), "英文模式字母交给应用");
+         c->shiftChanged(true, false, 2000, false);
+         c->handle(KeyInput::character('A', mod::shift));
+@@ -1040,30 +1040,27 @@ int main(int argc, char **argv) {
+         check(!c->shiftChanged(false, false, 6100, true) && !settleShift(*c, 6500), "ShiftToggle=Left 时右 Shift 不切");
+     }
+     {
+-        // #253：双击 Shift（JetBrains 的到处搜索）不切中英文。单按先等双击间隔，外壳排定时器
++        // #253：双击 Shift（JetBrains 的到处搜索）不切中英文：第一下松开就切，间隔以内的第二下切回来
+         auto [c, client] = fresh();
+         uint32_t polled = 0;
+         c->onTranslatePoll = [&polled](uint32_t ms) { polled = ms; };
+         type(*c, "ni");
+         c->shiftChanged(true, false, 1000, false);
+-        check(!c->shiftChanged(false, false, 1080, false) && polled > 0 && polled <= 400,
+-              "单按以后叫外壳排定时器", std::to_string(polled));
++        check(c->shiftChanged(false, false, 1080, false) && polled == 0, "单按松开就切，不用排定时器",
++              std::to_string(polled));
+         c->shiftChanged(true, false, 1250, false);
+-        check(!c->shiftChanged(false, false, 1330, false), "间隔以内的第二下也不切");
+-        check(!settleShift(*c, 3000) && c->mode() == Composer::Mode::Chinese && c->isComposing() &&
+-                  client->committed.empty(),
+-              "双击 Shift：过了时间也不切，拼音留着", client->committed);
+-        // 单按以后接着按键：这个键之前先切（ni 原样上屏），键照英文交给应用
++        check(c->shiftChanged(false, false, 1330, false) && c->mode() == Composer::Mode::Chinese &&
++                  client->committed == "ni" && !c->isComposing(),
++              "打到一半双击：字母第一下就上屏了，第二下切回中文", client->committed);
++        check(!settleShift(*c, 3000) && c->mode() == Composer::Mode::Chinese, "双击 Shift：过了时间也不切");
++        // 单按以后接着按键：照英文交给应用；再单按一下是切回中文，不算双击
+         c->shiftChanged(true, false, 5000, false);
+         c->shiftChanged(false, false, 5080, false);
+-        check(!c->handle(KeyInput::character('a')) && c->mode() == Composer::Mode::English &&
+-                  client->committed == "ni",
+-              "单按以后接着按键：先切英文，a 交给应用", client->committed);
+-        // 按住 Shift 时按了 Ctrl（别的修饰键）：等着的那一下也先切
+-        c->shiftChanged(true, false, 6000, false);
+-        c->shiftChanged(false, false, 6080, false);
+-        c->otherModifierChanged();
+-        check(c->mode() == Composer::Mode::Chinese, "等双击时按了别的修饰键：先切回中文");
++        check(!c->handle(KeyInput::character('a')) && c->mode() == Composer::Mode::English,
++              "单按以后接着按键：a 交给应用", client->committed);
++        c->shiftChanged(true, false, 5200, false);
++        check(c->shiftChanged(false, false, 5280, false) && c->mode() == Composer::Mode::Chinese,
++              "中间按过键，间隔以内再单按也是切回中文");
+         // 没在打字：单按松开马上切（#310）；过了间隔才按的第二下不算双击，松开再切回来
+         c->shiftChanged(true, false, 7000, false);
+         check(c->shiftChanged(false, false, 7080, false) && c->mode() == Composer::Mode::English,
+@@ -1105,6 +1102,32 @@ int main(int argc, char **argv) {
+               "#191：Esc 放弃，回到英文", client->committed);
+         c->shiftChanged(true, false, 4000, false);
+         check(c->shiftChanged(false, false, 4080, false) && c->mode() == M::Chinese, "#191：单按回中文（不经过「译」）");
++        // 打到一半单按：先等双击（双击要把拼音带进「译」），外壳排定时器，到时间才切英文
++        uint32_t polled = 0;
++        c->onTranslatePoll = [&polled](uint32_t ms) { polled = ms; };
++        type(*c, "ni");
++        c->shiftChanged(true, false, 4400, false);
++        check(!c->shiftChanged(false, false, 4480, false) && polled > 0 && polled <= 400 && c->isComposing(),
++              "#191：打到一半单按先等双击，叫外壳排定时器", std::to_string(polled));
++        check(settleShift(*c, 4900) && c->mode() == M::English && client->committed == "ni",
++              "#191：没有第二下：到时间切英文并上屏 ni", client->committed);
++        // 等的时候按了别的修饰键（按住 Shift 时按了 Ctrl）：不等了，先切
++        tapShift(*c);
++        check(c->mode() == M::Chinese, "#191：单按回中文");
++        client->committed.clear();
++        type(*c, "ni");
++        const uint64_t waitAt = shiftClock + 1000;
++        c->shiftChanged(true, false, waitAt, false);
++        c->shiftChanged(false, false, waitAt + 80, false);
++        c->otherModifierChanged();
++        check(c->mode() == M::English && client->committed == "ni", "#191：等双击时按了别的修饰键：先切英文",
++              client->committed);
++        c->onTranslatePoll = nullptr;
++        shiftClock = waitAt + 1000;
++        tapShift(*c);
++        check(c->mode() == M::Chinese, "#191：又单按回中文");
++        client->committed.clear();
++        seen.clear();
+         // 打到一半双击：拼音带进「译」接着打；Shift+回车上屏原文，回到中文，照「译」记统计
+         type(*c, "ni");
+         check(doubleTap(5000) && c->mode() == M::Translate && c->isComposing() && client->committed.empty(),
+diff --git a/windows/tests/typing_test.cpp b/windows/tests/typing_test.cpp
+index 0303f79..d9c73dd 100644
+--- a/windows/tests/typing_test.cpp
++++ b/windows/tests/typing_test.cpp
+@@ -828,6 +828,23 @@ int main(int argc, char **argv) {
+     pump(300);
+     check(text() == L"你好", "双击 Shift 以后还是中文", text());
+ 
++    // 打到一半单按 Shift（#399）：松开就切英文、字母原样进输入框，不等双击的 0.35 秒
++    clear();
++    focus();
++    typeKeys("nihao");
++    pump(300);
++    tap(VK_LSHIFT);
++    pump(150);
++    check(text() == L"nihao" && langBarText() == L"英", "打到一半单按 Shift：马上切英文、字母原样上屏",
++          text() + L" " + langBarText());
++    pump(500);
++    typeKeys("ab");
++    pump(200);
++    check(text() == L"nihaoab", "接着打的字母照英文进输入框", text());
++    tap(VK_LSHIFT);
++    pump(500);
++    check(langBarText() == L"中", "再单按回中文", langBarText());
++
+     // 打到一半点了别处（失去焦点）：打的字母原样上屏（和 macOS 一样）
+     clear();
+     focus();

@@ -1,6 +1,6 @@
 Name:           wowtype
 Version:        0.7.18
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        WeChat-style pinyin input method for fcitx5
 
 License:        (MIT OR Apache-2.0) AND Apache-2.0 AND Unicode-3.0 AND GPL-3.0-only AND CC-BY-SA-4.0 AND LGPL-3.0-only
@@ -8,6 +8,8 @@ URL:            https://github.com/LFRon/WowType-Enhanced
 Source0:        https://github.com/LFRon/WowType-Enhanced/archive/refs/heads/main.tar.gz
 Source1:        https://github.com/Gloridust/WowType/releases/download/v0.7.18/wowtype-data-rime-ice-2026.12.04.8.tar.gz
 Source2:        wowtype-first-install.py
+# Upstream fix: commit composing pinyin immediately on Shift tap (#399, #482).
+Patch0:         wowtype-shift-commit-immediate.patch
 ExclusiveArch:  x86_64 aarch64
 
 BuildRequires:  cargo
@@ -61,7 +63,7 @@ voice input, translation, and in-process Treeland (DDE Wayland) rendering
 for the voice pill and expanded candidate grid.
 
 %prep
-%autosetup -n WowType-Enhanced-main
+%autosetup -n WowType-Enhanced-main -p1
 mkdir -p dist/data
 tar -xzf %{SOURCE1} -C dist/data
 printf '2026.12.04.8\n' > dist/data/VERSION
@@ -186,6 +188,8 @@ fi
 exit 0
 
 %changelog
+* Fri Dec 25 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-2
+- Commit composing pinyin immediately on Shift tap to remove the typing lag (upstream #399, #482)
 * Thu Dec 24 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-1
 - Add in-process Treeland (DDE Wayland) overlay rendering for voice pill and candidate grid
 - Package pinyin input method, dictionaries, settings app and themes
