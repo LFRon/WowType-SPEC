@@ -1,6 +1,6 @@
 Name:           wowtype
 Version:        0.7.18
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        WeChat-style pinyin input method for fcitx5
 
 License:        (MIT OR Apache-2.0) AND Apache-2.0 AND Unicode-3.0 AND GPL-3.0-only AND CC-BY-SA-4.0 AND LGPL-3.0-only
@@ -204,6 +204,8 @@ fi
 exit 0
 
 %changelog
+* Mon Dec 28 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-6
+- Rebuild for COPR with the completed Treeland overlay support
 * Mon Dec 28 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-5
 - Follow only the Treeland accent color and keep overlay panels opaque with fixed fonts and corner radius
 * Mon Dec 28 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-4
