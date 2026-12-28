@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index f0bfc0c..908e94d 100644
+index 0974b8e..70d0c83 100644
 --- a/README.md
 +++ b/README.md
 @@ -309,7 +309,7 @@ wowtype-show  --lexicon /usr/share/wowtype/lexicon.tsv nihao
@@ -511,10 +511,10 @@ index f5d3817..48d9249 100644
  | `WOWTYPE_VERTICAL` | `1` 候选竖排 |
  | `WOWTYPE_VOICE_KEY` | 语音键（fcitx5 键名），`none` 关掉语音 |
 diff --git a/fcitx5-addon/src/wowtype_engine.cpp b/fcitx5-addon/src/wowtype_engine.cpp
-index b993aa0..6dc6ece 100644
+index f49b91d..f84d845 100644
 --- a/fcitx5-addon/src/wowtype_engine.cpp
 +++ b/fcitx5-addon/src/wowtype_engine.cpp
-@@ -1484,8 +1484,8 @@ void WowtypeEngine::applyConfig() {
+@@ -1561,8 +1561,8 @@ void WowtypeEngine::applyConfig() {
                         : name == "off" || name == "0" ? WowtypeShiftToggle::Off
                                                        : WowtypeShiftToggle::Both;
      }
@@ -525,7 +525,7 @@ index b993aa0..6dc6ece 100644
      shiftDoubleTap_ = true;
      if (const char *env = std::getenv("WOWTYPE_SHIFT_DOUBLE_TAP"); env && *env) {
          const std::string value = env;
-@@ -1899,7 +1899,8 @@ void WowtypeEngine::syncSession(WowtypeState *state) {
+@@ -1980,7 +1980,8 @@ void WowtypeEngine::syncSession(WowtypeState *state) {
      config.wubi_hint = *config_.wubiHint ? 1 : 0;
      config.association = association_ ? 1 : 0;
      config.auto_pair_punct = autoPairPunct_ ? 1 : 0;
@@ -535,7 +535,7 @@ index b993aa0..6dc6ece 100644
      config.shift_double_tap = shiftDoubleTap_ ? 1 : 0;
      wowtype_session_configure(state->session_, &config);
  }
-@@ -3077,7 +3078,7 @@ bool WowtypeEngine::handleShiftKey(fcitx::InputContext *ic, WowtypeState *state,
+@@ -3158,7 +3159,7 @@ bool WowtypeEngine::handleShiftKey(fcitx::InputContext *ic, WowtypeState *state,
      const bool wasExpanded = state->expanded_;
      const WowtypeFrame *frame = wowtype_session_key(state->session_, &raw);
      if (isShift && frame && frame->wake_after_ms > 0) {
@@ -545,10 +545,10 @@ index b993aa0..6dc6ece 100644
      }
      if (!frame || !frame->mode_changed) {
 diff --git a/fcitx5-addon/src/wowtype_engine.h b/fcitx5-addon/src/wowtype_engine.h
-index c5869bf..784dde3 100644
+index 3eb7dfb..782b8c5 100644
 --- a/fcitx5-addon/src/wowtype_engine.h
 +++ b/fcitx5-addon/src/wowtype_engine.h
-@@ -727,7 +727,7 @@ private:
+@@ -738,7 +738,7 @@ private:
      /// 配置文件里的双拼方案名（传给核心）。
      std::string shuangpinScheme_ = "Ziranma";
      WowtypeShiftToggle shiftToggle_ = WowtypeShiftToggle::Both;
@@ -558,10 +558,10 @@ index c5869bf..784dde3 100644
      WowtypeInitialMode initialMode_ = WowtypeInitialMode::Chinese;
      /// 换到新窗口、新应用时的默认模式（#254）；Same 不动，跟以前一样。
 diff --git a/fcitx5-addon/test/key_harness.cpp b/fcitx5-addon/test/key_harness.cpp
-index 3b12fdd..034147f 100644
+index 0bb4e63..8c38fc7 100644
 --- a/fcitx5-addon/test/key_harness.cpp
 +++ b/fcitx5-addon/test/key_harness.cpp
-@@ -2067,9 +2067,9 @@ void runCases(Instance &instance) {
+@@ -2069,9 +2069,9 @@ void runCases(Instance &instance) {
      }
      fresh(ic.get());
      {
@@ -574,7 +574,7 @@ index 3b12fdd..034147f 100644
          ::unsetenv("WOWTYPE_SHIFT_DOUBLE_TAP");
          addon->reloadConfig();
          const auto label = [&]() { return instance.inputMethodLabel(ic.get()); };
-@@ -2108,38 +2108,28 @@ void runCases(Instance &instance) {
+@@ -2110,38 +2110,28 @@ void runCases(Instance &instance) {
          tapShift(FcitxKey_Shift_R);
          settle();
          check(label() == "中", "#253：再单按回中文：" + label());
@@ -626,7 +626,7 @@ index 3b12fdd..034147f 100644
          ::setenv("WOWTYPE_SHIFT_DOUBLE_TAP", "0", 1);
          addon->reloadConfig();
          type(ic.get(), "nihao<sp>");
-@@ -3257,7 +3247,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+@@ -3259,7 +3249,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
                       type(ic, "nihao<sp>");
                   },
                   expectCommit("你好")});
@@ -635,7 +635,7 @@ index 3b12fdd..034147f 100644
      auto label = [c](HarnessInputContext *ic) { return c->instance.inputMethodLabel(ic); };
      auto waitedFrom = std::make_shared<uint64_t>(0);
      auto tappedLabel = std::make_shared<std::string>();
-@@ -3286,15 +3276,17 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+@@ -3288,15 +3278,17 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
      s.push_back({"#253：再单按一下，马上切回中文",
                   [](HarnessInputContext *ic) { tapKey(ic, FcitxKey_Shift_R); },
                   [label](HarnessInputContext *ic) { return label(ic) == "中"; }});
@@ -658,7 +658,7 @@ index 3b12fdd..034147f 100644
                   }});
      s.push_back({"#253：单按回中文（等过双击间隔再接着测）",
                   [waitedFrom](HarnessInputContext *ic) {
-@@ -3304,7 +3296,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+@@ -3306,7 +3298,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
                   [label, waitedFrom](HarnessInputContext *ic) {
                       return label(ic) == "中" && now(CLOCK_MONOTONIC) - *waitedFrom > 450000;
                   }});
@@ -667,7 +667,7 @@ index 3b12fdd..034147f 100644
      auto oneShotConfig = [c, addon, url](bool on) {
          std::ofstream(c->configFile) << "Translate=True\nTranslateBaseUrl=" << url
                                       << "\nTranslateModel=mock\nTranslateTarget=en\nTranslateOneShot="
-@@ -3385,9 +3377,45 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+@@ -3387,9 +3379,45 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
                   [label](HarnessInputContext *ic) {
                       return ic->committed.empty() && preedit(ic) == "你好" && label(ic) == "译";
                   }});
@@ -716,7 +716,7 @@ index 3b12fdd..034147f 100644
      s.push_back({"#191：关着单次互译：双击 Shift 照旧不切，过了间隔也不切",
                   [reset, oneShotConfig, waitedFrom](HarnessInputContext *ic) {
                       oneShotConfig(false);
-@@ -3399,7 +3427,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
+@@ -3401,7 +3429,7 @@ void runTranslateCase(Instance &instance, std::function<void()> done) {
                   [label, waitedFrom](HarnessInputContext *ic) {
                       return now(CLOCK_MONOTONIC) - *waitedFrom > 700000 && label(ic) == "中";
                   }});
@@ -725,7 +725,7 @@ index 3b12fdd..034147f 100644
                   [addon, reset](HarnessInputContext *ic) {
                       ::setenv("WOWTYPE_SHIFT_DOUBLE_TAP", "0", 1);
                       addon->reloadConfig();
-@@ -4512,7 +4540,7 @@ int main(int argc, char **argv) {
+@@ -4693,7 +4721,7 @@ int main(int argc, char **argv) {
      char arg1[] = "--disable=all";
      char arg2[] = "--enable=wowtype,testim,clipboard";
      char *args[] = {arg0, arg1, arg2};
