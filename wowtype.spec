@@ -1,6 +1,6 @@
 Name:           wowtype
 Version:        0.7.18
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        WeChat-style pinyin input method for fcitx5
 
 License:        (MIT OR Apache-2.0) AND Apache-2.0 AND Unicode-3.0 AND GPL-3.0-only AND CC-BY-SA-4.0 AND LGPL-3.0-only
@@ -204,6 +204,8 @@ fi
 exit 0
 
 %changelog
+* Mon Dec 28 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-4
+- Complete Treeland (DDE Wayland) overlay support: layer-shell placement for XWayland/XIM/DBus/fcitx4, Treeland appearance settings, touch/wheel input, scaling fallback, long-text/grid fitting and live smoke tests
 * Sat Dec 26 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-3
 - Restart running fcitx5 on package upgrades so the new plugin loads immediately
 * Fri Dec 25 2026 WowType <gloridust@users.noreply.github.com> - 0.7.18-2
